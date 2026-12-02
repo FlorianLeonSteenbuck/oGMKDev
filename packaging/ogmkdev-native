@@ -1,0 +1,17 @@
+#!/bin/sh
+# Checks the native part of ogmkdev, installed with the --with native package: the RPython library answers its calls through
+# the controls, and the services it runs (register, request, step, cancel, shutdown) answer as they should.
+# Prints "native ok" and "services ok" when both pass.
+NATIVE_DIR=/usr/lib64/ogmkdev/native
+[ -d "$NATIVE_DIR" ] || NATIVE_DIR=/usr/lib/ogmkdev/native
+SHARE=/usr/share/ogmkdev/native
+export OGM_CONTROLS="$NATIVE_DIR"
+for PY in python3 python3.13 python3.12 python3.11 python3.10; do
+    if command -v "$PY" >/dev/null 2>&1; then
+        "$PY" "$SHARE/gui/native_check.py" || exit 1
+        OGM_HOST=native "$PY" "$SHARE/gui/services_check.py" || exit 1
+        exit 0
+    fi
+done
+echo "ogmkdev-native needs Python 3" >&2
+exit 1

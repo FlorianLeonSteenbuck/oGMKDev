@@ -7,3 +7,6 @@ dist/
 howl/src/*.o
 howl/src/howl
 build/
+
+# the native part: its toolchain is not in the repository (see native/README.md); the build leaves its output in native/build
+native/toolchain/

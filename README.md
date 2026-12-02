@@ -13,8 +13,10 @@ frame's layout, not a separate window. Details: `howl/OGMKDEV.md`.
   `ogmkdev/theme.py` (`--mode`, `--scheme`).
 - Left: Files, Run configurations, Hierarchy (index), History (local history, patch sets, revert),
   Git (stage, unstage, diff, commit).
+- Tool panels: the tabs of the left and the bottom panel can be dragged to the other panel, reordered, or dragged out of the
+  frame into a window of their own; closing that window gives the tab back to the left panel. Editor tabs move between panes.
 - Bottom: Console (run output), Watches, Problems (diagnostics of the open file, inspections of the
-  folder), Search (search in files), TODO (TODO words in comments with priorities; in the editor they have a yellow background and bold text; the list follows saves and index builds), Preview (Markdown, BareDown
+  folder), Search (search in files), Tests (unit tests of the project, see Run and test), TODO (TODO words in comments with priorities; in the editor they have a yellow background and bold text; the list follows saves and index builds), Preview (Markdown, BareDown
   and image files, see below).
 - Tools: go to definition, find implementations, show type hierarchy, inspect project, refresh and clear
   the index; Search Everywhere and Quick Open.
@@ -327,9 +329,16 @@ and beats the default folder names; `none` leaves the folder without a role.
 
 ## Packaging
 
-`packaging/build-deb.sh` builds `dist/ogmkdev_<version>_all.deb` (tested), and `packaging/build-rpm.sh`
-builds the openSUSE `.rpm` from `packaging/ogmkdev.spec` (built with rpmbuild on Ubuntu 24.04, where the extracted package starts the frame; not yet installed on openSUSE). Both use
-`packaging/install-tree.sh`. See `packaging/README.md`.
+`packaging/build-deb.sh` builds `dist/ogmkdev_<version>_all.deb` (tested), and `packaging/build-rpm.sh` builds the openSUSE
+`.rpm` from `packaging/ogmkdev.spec` (built with rpmbuild on Ubuntu 24.04, where the extracted package starts the frame;
+not yet installed on openSUSE). Both use `packaging/install-tree.sh`. See `packaging/README.md`.
+
+`sh packaging/build-rpm.sh --native` also builds the native part from `native/`: the RPython library of the backend, the
+glue and the controls. It needs the PyPy 2.7 toolchain, named by `PYPY` (the pypy binary), `RPYTHON` (the rpython folder)
+and `PYLIB` (the py folder), and gcc. The package then holds the native libraries in `/usr/lib64/ogmkdev/native`, the
+native Python files under `/usr/share/ogmkdev/native`, and `ogmkdev-native`, which runs the native checks. `--nodeps`
+skips rpmbuild's check of the build requirements, for a gcc that has no RPM package. `packaging/build-native.sh` builds
+the native part alone. The toolchain is not in the repository (see `native/README.md`).
 
 ## Panes, local history and autosave
 
@@ -405,6 +414,14 @@ xvfb-run -a /usr/bin/python3.12 -m unittest discover -s tests -t .    # includes
 /usr/bin/python3.12 -m ogmkdev --folder path/to/project [FILE ...]      # start the editor
 ```
 
+**Unit tests** (Tools > Run Tests, Tools > Stop Tests, the Tests tab): the runners the project folder has run as a service in
+a thread of their own, one after another. PHPUnit (`phpunit.xml` or `vendor/bin/phpunit`), CasperJS (JS files that use
+`casper.test.begin`), PhantomJS (scripts that use `phantom.exit` or `require('webpage')`, one run per script), Python
+(pytest when it is configured, otherwise the `test*.py` files through `ogmkdev/junit_unittest.py`), Node (`node --test`
+for `*.test.js` and `*.spec.js` files), Go (`go test -json` for `go.mod` projects), Rust (`cargo test` for `Cargo.toml`
+projects) and Java (Maven or Gradle, reading their JUnit reports). A runner whose command is not installed is listed with
+the reason. Stop ends the process group of the running test; a double click on a test opens its file at its line.
+
 System packages: `python3-gi`, `python3-gi-cairo` (`python3-gobject-cairo` on openSUSE),
 `gir1.2-gtk-4.0`, and an icon theme with the standard action icons (Humanity or Adwaita). The integration tests use `gdb`, `gcc`, and
 `php-cli` with `php-xdebug` when installed; otherwise they are skipped.
@@ -412,7 +429,10 @@ System packages: `python3-gi`, `python3-gi-cairo` (`python3-gobject-cairo` on op
 ## Open items
 
 - The `.rpm` package is built with rpmbuild and its frame starts from the extracted tree; it has not been
-  installed on openSUSE yet.
+  installed on openSUSE yet. The startup error with a folder stored in a Howl session is fixed in the Howl sources; a
+  package built before that fix shows it, so the package must be built again.
+- The unit test runners for PHPUnit, CasperJS and PhantomJS are checked here with stand-in programs (the tools are not
+  installed); Maven and Gradle are detected but not run here (they need the network for their dependencies).
 - KDevelop: the launch configurations of a project file and the projects of the sessions are imported. KDevelop's
   `kdeveloprc` (window layout only) is not, because ogmkdev has no setting for it.
 - A crash with SIGABRT (seen once, not reproduced) is not explained yet.
