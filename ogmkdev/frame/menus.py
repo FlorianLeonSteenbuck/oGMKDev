@@ -38,6 +38,7 @@ MENUS = (
         ("Split into Four", "split-four", "", "split_four"),
         ("Split into Six", "split-six", "", "split_six"),
         ("Close Pane", "close-pane", "", "close_active_pane"),
+        ("Restore Panels", "restore-panels", "", "restore_panels"),
     )),
     ("Tools", (
         ("Search in Files...", "search-in-files", "<Control><Shift>f", "focus_find"),

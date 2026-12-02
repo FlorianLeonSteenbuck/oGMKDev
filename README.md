@@ -14,7 +14,7 @@ frame's layout, not a separate window. Details: `howl/OGMKDEV.md`.
 - Left: Files, Run configurations, Hierarchy (index), History (local history, patch sets, revert),
   Git (stage, unstage, diff, commit).
 - Tool panels: the tabs of the left and the bottom panel can be dragged to the other panel, reordered, or dragged out of the
-  frame into a window of their own; closing that window gives the tab back to the left panel. Editor tabs move between panes.
+  frame into a window of their own; closing that window gives the tab back to the left panel. Editor tabs move between panes. View > Restore Panels puts every tool tab back to its default panel and place, closes the tool windows and returns the dividers to their default positions.
 - Bottom: Console (run output), Watches, Problems (diagnostics of the open file, inspections of the
   folder), Search (search in files), Tests (unit tests of the project, see Run and test), TODO (TODO words in comments with priorities; in the editor they have a yellow background and bold text; the list follows saves and index builds), Preview (Markdown, BareDown
   and image files, see below).

@@ -135,12 +135,14 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         right.set_end_child(self._bottom())
         right.set_resize_end_child(False)
         right.set_position(600)
+        self.right_paned = right  # the dividers of the frame: View > Restore Panels puts them back
 
         main = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         main.set_start_child(self._left())
         main.set_resize_start_child(False)
         main.set_shrink_start_child(False)
         main.set_position(380)
+        self.main_paned = main
         main.set_end_child(right)
         main.set_vexpand(True)
         root.append(main)
@@ -735,6 +737,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._make_tools_movable(self.bottom)  # its tabs go to the left panel, or out into a window
         self.bottom.append_page(scroller, Gtk.Label(label="Console"))
         self.bottom.set_size_request(-1, 160)
+        self._build_tests()  # the Tests tab is part of the default panels, like Console
         return self.bottom
 
     def log(self, text: str) -> None:

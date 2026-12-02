@@ -37,5 +37,26 @@ class DockTests(FrameTestCase):
         self.assertEqual([], frame._tool_windows)
 
 
+    def labels(self, notebook):
+        return [notebook.get_tab_label_text(notebook.get_nth_page(index)) for index in range(notebook.get_n_pages())]
+
+    def test_restore_panels_brings_every_tab_back_to_its_default_place(self):
+        frame = self.frame()
+        self.assertIn("Tests", self.labels(frame.bottom))
+        page = frame.bottom.get_nth_page(0)  # Console
+        frame.bottom.remove_page(0)
+        holder = frame.bottom.emit("create-window", page)
+        holder.append_page(page, Gtk.Label(label="Console"))
+        files = frame.files_page
+        frame.left.remove_page(frame.left.page_num(files))
+        frame.bottom.append_page(files, Gtk.Label(label="Files"))  # a tab in the wrong place
+        frame.restore_panels()
+        self.assertEqual([], frame._tool_windows)
+        self.assertEqual("Console", self.labels(frame.bottom)[0])
+        self.assertEqual("Files", self.labels(frame.left)[0])
+        self.assertNotIn("Files", self.labels(frame.bottom))
+        self.assertEqual("panels restored to the default layout", frame.status.get_text())
+
+
 if __name__ == "__main__":
     unittest.main()
