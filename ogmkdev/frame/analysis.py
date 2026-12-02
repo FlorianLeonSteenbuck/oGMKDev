@@ -138,14 +138,29 @@ class AnalysisMixin:
                     continue
                 start, end = _hint_span(lines[item.line - 1], item.column)
                 rows.append((item.line, start, end, kind, f"{item.message} [{item.code}]"))
-        rows.extend(self._todo_marks(path, text))  # one call replaces the marks of the file: the TODOs go with them
         self.editors.hints(path, rows)
+        self.editors.todos(path, self._todo_marks(path, text))  # the TODO words have a source of their own
 
     def _todo_marks(self, path: str, text: str):
         """The TODO words of the file as hints of kind todo: the Howl editor draws them with a background."""
         keywords = todos.parse_keywords(SettingsStore(self.folder).value("ogmkdev_todo_keywords", path)
                                         or todos.DEFAULT_KEYWORDS)
         return todos.todo_marks(path, text, keywords)
+
+    def _follow_todo_marks(self, info, path) -> None:
+        """While the focused file is modified, its TODO words follow the text as it is typed: the text is read from the Howl
+        buffer, and the marks are set again only when the text has changed since the last look."""
+        if not info or not info.get("modified") or not path:
+            return
+        text = self.editors.text(path)
+        if text is None:
+            return
+        digests = self.__dict__.setdefault("_todo_digests", {})
+        digest = hash(text)
+        if digests.get(path) == digest:
+            return
+        digests[path] = digest
+        self.editors.todos(path, self._todo_marks(path, text))
 
     def inspect_folder(self) -> None:
         """Inspections of the whole folder: unused and unresolved imports, missing methods, supertypes."""
@@ -193,6 +208,7 @@ class AnalysisMixin:
         builder = getattr(self, "_index_builder", None)
         if builder is not None:
             builder.shutdown()
+        self.shutdown_tests()  # a test run ends with the window too
 
     def _deliver_index(self, built, folders, error) -> None:
         """Called on the builder's worker thread: the result is taken over on the GTK main thread."""

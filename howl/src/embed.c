@@ -211,6 +211,28 @@ int howl_inspect(const char *file, const char *rows)
   return 0;
 }
 
+/* Sets the TODO words of a file in its Howl buffer, as marks of their own: the rows of howl_inspect with the type todo.
+   The source is separate, so the error hints stay as the frame sent them (see HOWL_EMBED_TODOS in application.moon). */
+int howl_todos(const char *file, const char *rows)
+{
+  if (embedded == NULL)
+    return 1;
+
+  lua_getglobal(embedded, "HOWL_EMBED_TODOS");
+  if (!lua_isfunction(embedded, -1)) {
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  lua_pushstring(embedded, file);
+  lua_pushstring(embedded, rows);
+  if (lua_pcall(embedded, 2, 0, 0)) {
+    g_critical("Howl TODO marks for %s failed: %s", file, lua_tostring(embedded, -1));
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  return 0;
+}
+
 /* Copies the breakpoints of the Howl editors, one "path<TAB>line" per line (see HOWL_EMBED_BREAKPOINTS in
    application.moon). */
 int howl_breakpoints(char *out, int size)

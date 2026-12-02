@@ -65,6 +65,9 @@ class Editors:
         self._lib.howl_focus.argtypes = [ctypes.c_void_p]
         self._lib.howl_save_as.restype = ctypes.c_int
         self._lib.howl_save_as.argtypes = [ctypes.c_char_p]
+        if hasattr(self._lib, "howl_todos"):  # the TODO marks have a source of their own (libhowl built from this source)
+            self._lib.howl_todos.restype = ctypes.c_int
+            self._lib.howl_todos.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
         self._root = root.encode()
         self.count = 0
 
@@ -148,6 +151,15 @@ class Editors:
         lines = [f"{line}\t{start}\t{end}\t{kind}\t{' '.join(message.split())}"
                  for line, start, end, kind, message in rows]
         return self._lib.howl_inspect(os.path.abspath(path).encode(), "\n".join(lines).encode("utf-8")) == 0
+
+    def todos(self, path: str, rows) -> bool:
+        """The TODO words of ``path`` in its Howl buffer, as marks of their own: rows of (line, start, end, "todo", message)
+        as for hints. An empty list removes them. False when the library has no TODO marks (an older build)."""
+        if not hasattr(self._lib, "howl_todos"):
+            return False
+        lines = [f"{line}\t{start}\t{end}\t{kind}\t{' '.join(message.split())}"
+                 for line, start, end, kind, message in rows]
+        return self._lib.howl_todos(os.path.abspath(path).encode(), "\n".join(lines).encode("utf-8")) == 0
 
     def templates(self, path: str, rows: str) -> bool:
         """The code templates of ``path`` for Ctrl+Space in its Howl editors: one row per template,

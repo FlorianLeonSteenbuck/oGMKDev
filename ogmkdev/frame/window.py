@@ -36,6 +36,8 @@ from .analysis import AnalysisMixin  # noqa: E402
 from .debugging import DebugMixin  # noqa: E402
 from .structure import StructureMixin  # noqa: E402
 from .preview import PreviewMixin  # noqa: E402
+from .testview import TestsMixin  # noqa: E402
+from .dock import DockMixin  # noqa: E402
 
 HIDDEN_NAMES = {".git", "node_modules", "__pycache__"}
 LOOSE_LABEL = "Loose files"  # the tree entry for open files the tree does not show
@@ -87,8 +89,8 @@ def theme_folder() -> str:
     return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "ogmkdev", "themes")
 
 
-class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin, TabsMixin, PanelsMixin,
-            Gtk.ApplicationWindow):
+class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin, TabsMixin, PanelsMixin, TestsMixin,
+            DockMixin, Gtk.ApplicationWindow):
     _edge_key: Optional[tuple] = None
     _loose_ref: Optional[Gtk.TreeRowReference] = None  # the tree entry 'Loose files', as a row reference
     def __init__(self, app: Gtk.Application, folder: str, files: Sequence[str] = (),
@@ -413,6 +415,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.files_page = scroller
         self.left = Gtk.Notebook()
         self.left.set_scrollable(True)  # tabs scroll: the panel does not grow with its tab labels
+        self._make_tools_movable(self.left)  # its tabs go to the bottom panel, or out into a window
         self.left.append_page(scroller, Gtk.Label(label="Files"))
         return self.left
 
@@ -729,6 +732,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         scroller = Gtk.ScrolledWindow()
         scroller.set_child(self.console)
         self.bottom = Gtk.Notebook()
+        self._make_tools_movable(self.bottom)  # its tabs go to the left panel, or out into a window
         self.bottom.append_page(scroller, Gtk.Label(label="Console"))
         self.bottom.set_size_request(-1, 160)
         return self.bottom
@@ -767,6 +771,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.track_history(path)
         self._follow_focus(path)
         self._follow_changes(info, path)
+        self._follow_todo_marks(info, path)
         self._sync_loose()
         self._update_progress()
         self._follow_structure(path)
@@ -787,6 +792,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
             self._resources_source = 0
         self.stop_services()  # a background service of the Run tab does not outlive the frame
         self.shutdown_background()  # the index build ends with the window: no build starts afterwards
+        self._return_tool_tabs()  # the tabs that were torn out of the frame come back before it closes
         return False
 
     def _autosave_tick(self, info, path: Optional[str]) -> None:

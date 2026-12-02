@@ -239,6 +239,24 @@ class Application extends PropertyObject
           }
       inspection_api.publish buffer, 'ogmkdev', items
 
+    -- the TODO words of a file: a source of their own, so the error hints stay as the frame sent them (src/embed.c,
+    -- howl_todos). Rows as for HOWL_EMBED_INSPECT; the type is todo, the highlight defined above
+    _G.HOWL_EMBED_TODOS = (path, rows) ->
+      buffer = @_buffer_for_file File(path)
+      return unless buffer
+      items = {}
+      for row in rows\gmatch '[^\n]+'
+        line_nr, start_col, end_col, kind, message = row\match '^(%d+)\t(%d+)\t(%d+)\t(%a+)\t(.*)$'
+        if line_nr
+          items[#items + 1] = {
+            line: tonumber(line_nr)
+            start_col: tonumber(start_col)
+            end_col: tonumber(end_col)
+            type: kind
+            :message
+          }
+      inspection_api.publish buffer, 'ogmkdev-todo', items
+
     -- the changes of a file since it was saved: one "line<TAB>kind" row each, kind added, changed or
     -- deleted; they are markers on the first character of the lines and the gutter shows them as stripes
     -- (src/embed.c howl_changes). The rows replace the earlier marks of the file.
