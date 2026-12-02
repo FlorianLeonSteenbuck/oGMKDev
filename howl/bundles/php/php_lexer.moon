@@ -8,6 +8,8 @@ php = howl.util.lpeg_lexer ->
   ws = c 'whitespace', blank
 
   identifier = c 'identifier', ident
+  -- a variable: $name (the style variable has the colour of variables in the theme)
+  variable = c 'variable', sequence { P'$', (alpha + '_'), (alpha + digit + '_')^0 }
 
   keyword = c 'keyword', word {
     '__halt_compiler', 'abstract', 'and', 'array', 'as',
@@ -87,6 +89,7 @@ php = howl.util.lpeg_lexer ->
       special,
       php_start,
       functions,
+      variable,
       nullable_mark,
       operator,
       number,
@@ -117,7 +120,7 @@ php = howl.util.lpeg_lexer ->
 
     simple_interpolation: sequence {
       #P'$',
-      identifier,
+      variable,
       any({
         c('operator', '->') * identifier,
         c('operator', '[') * (number + identifier) * c('operator', ']')
@@ -135,6 +138,7 @@ php = howl.util.lpeg_lexer ->
           operator,
           number,
           constant,
+          variable,
           identifier,
           P(1),
         }
