@@ -1,8 +1,8 @@
 """Colors for the editor: light and dark modes and three color schemes.
 
-* ``blend`` (default) keeps the structure of JetBrains' default colors and adds Eclipse's purple
+* ``blend`` (default) keeps the dark-grey structure of common IDE defaults and adds Eclipse's purple
   for keywords, markers and accents. Backgrounds carry a slight violet tint.
-* ``jetbrains`` and ``eclipse`` replace the syntax colors with those of the two IDEs.
+* ``classic`` and ``eclipse`` replace the syntax colors with those of two common IDE palettes.
 
 The palettes are plain data. :func:`tag_properties` turns a palette into text-tag properties,
 :func:`css` into widget colors, and :func:`contrast_ratio` lets the tests check readability.
@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Dict
 
 MODES = ("light", "dark")
-SCHEMES = ("blend", "jetbrains", "eclipse")
+SCHEMES = ("blend", "classic", "eclipse")
 
 BASE: Dict[str, Dict[str, str]] = {
     "light": {
@@ -48,7 +48,7 @@ BASE: Dict[str, Dict[str, str]] = {
 
 OVERRIDES: Dict[str, Dict[str, Dict[str, str]]] = {
     "blend": {"light": {}, "dark": {}},
-    "jetbrains": {
+    "classic": {
         "light": {"keyword": "#0033B3", "marker": "#0033B3", "bullet": "#0033B3", "ordered": "#0033B3",
                   "accent": "#0033B3", "comment": "#6F6F6F", "regexp": "#00627A", "engine": "#00627A",
                   "heading": "#1750EB"},

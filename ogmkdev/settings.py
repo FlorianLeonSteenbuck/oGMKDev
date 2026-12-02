@@ -72,6 +72,8 @@ SCHEMA: Tuple[Setting, ...] = (
     Setting("ogmkdev_change_color_added", "Colour of added lines", "Colors / Changes", "color", "#3FB950"),
     Setting("ogmkdev_change_color_modified", "Colour of modified lines", "Colors / Changes", "color", "#58A6FF"),
     Setting("ogmkdev_change_color_deleted", "Colour of deleted lines", "Colors / Changes", "color", "#F85149"),
+    Setting("ogmkdev_todo_color_text", "Text colour of TODO words", "Colors / TODO", "color", "#1E1B26"),
+    Setting("ogmkdev_todo_color_background", "Background colour of TODO words", "Colors / TODO", "color", "#F7D774"),
     Setting("ogmkdev_git_colors", "Git status colours in the tree and the Git panel", "Colors / Git", "choice", "on",
             ("on", "off")),
     Setting("ogmkdev_dialect", "PHP version", "Languages / PHP", "choice", "8.6", PHP_VERSIONS, section="*.php"),

@@ -2,7 +2,7 @@
 
 ## The frame (GTK 4) with the Howl editor
 
-`python3 -m ogmkdev.frame --folder samples/shop [--mode dark --scheme jetbrains] [FILE ...]`
+`python3 -m ogmkdev.frame --folder samples/shop [--mode dark --scheme classic] [FILE ...]`
 
 The frame is a GTK 4 window. Its editor areas hold Howl editors: Howl is built as `libhowl.so`
 (`packaging/build-howl.sh`) and loaded into the frame's process, so the editor is a GTK widget of the
@@ -67,7 +67,7 @@ grammar or language server. Every language here is implemented in this repositor
 - Find next, undo and redo.
 - Light and dark mode: the setting Light or dark colours (Preferences) sets it when the frame starts and when
   the preferences are saved; View > Dark Theme switches it while the frame runs, and `--mode` overrides it. Three
-  colour schemes: `blend` (JetBrains structure with Eclipse's purple accent, the default), `jetbrains`
+  colour schemes: `blend` (dark-grey IDE structure with Eclipse's purple accent, the default), `classic`
   and `eclipse` (View > Color scheme, or `--scheme NAME`). All colours are checked for WCAG contrast in
   the tests.
 

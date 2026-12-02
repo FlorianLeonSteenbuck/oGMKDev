@@ -38,15 +38,15 @@ class ThemeTests(unittest.TestCase):
         self.assertLess(theme.luminance(theme.palette("dark")["background"]), 0.05)
         self.assertGreater(theme.luminance(theme.palette("light")["background"]), 0.9)
 
-    def test_blend_keeps_jetbrains_structure_with_purple_accent(self):
+    def test_blend_keeps_dark_grey_structure_with_purple_accent(self):
         blend = theme.palette("light", "blend")
         self.assertEqual(blend["keyword"], "#7A2EC0")
         self.assertEqual(blend["string"], theme.BASE["light"]["string"])
         eclipse = theme.palette("light", "eclipse")
-        jetbrains = theme.palette("light", "jetbrains")
+        classic = theme.palette("light", "classic")
         self.assertEqual(eclipse["keyword"], "#7F0055")
-        self.assertEqual(jetbrains["keyword"], "#0033B3")
-        self.assertNotEqual(blend["keyword"], jetbrains["keyword"])
+        self.assertEqual(classic["keyword"], "#0033B3")
+        self.assertNotEqual(blend["keyword"], classic["keyword"])
 
     def test_unknown_mode_or_scheme_is_rejected(self):
         with self.assertRaises(ValueError):

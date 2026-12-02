@@ -500,6 +500,28 @@ int howl_options(const char *file, int syntax, int current_line)
 
 /* Sets the colours of the change stripes in the gutters: "#RRGGBB" for added, modified and deleted lines. See
    HOWL_EMBED_CHANGE_COLOURS in application.moon. */
+/* Sets the colours of the TODO words: "#RRGGBB" for the text and for the background. See HOWL_EMBED_TODO_COLOURS in
+   application.moon. */
+int howl_todo_colours(const char *text, const char *background)
+{
+  if (embedded == NULL)
+    return 1;
+
+  lua_getglobal(embedded, "HOWL_EMBED_TODO_COLOURS");
+  if (!lua_isfunction(embedded, -1)) {
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  lua_pushstring(embedded, text);
+  lua_pushstring(embedded, background);
+  if (lua_pcall(embedded, 2, 0, 0)) {
+    g_critical("Howl TODO colours failed: %s", lua_tostring(embedded, -1));
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  return 0;
+}
+
 int howl_change_colours(const char *added, const char *modified, const char *deleted)
 {
   if (embedded == NULL)

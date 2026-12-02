@@ -22,7 +22,7 @@ def main(argv):
                              "current folder when there are none)")
     parser.add_argument("--mode", choices=("light", "dark"), default=None,
                         help="light or dark colours (default: the Light or dark colours setting, which this overrides)")
-    parser.add_argument("--scheme", choices=("blend", "jetbrains", "eclipse"), default="blend",
+    parser.add_argument("--scheme", choices=("blend", "classic", "eclipse"), default="blend",
                         help="colour scheme (default: blend)")
     parser.add_argument("--autosave", action="store_true",
                         help="save modified files on their own (default: the ogmkdev_autosave setting)")

@@ -212,16 +212,19 @@ class Application extends PropertyObject
       line_width: 1
       line_type: 'solid'
 
-    -- TODO words in comments: a soft background with bold text; the message is the tooltip
-    highlight.define_default 'todo',
-      type: highlight.RECTANGLE
-      background: '#F7D774'
-      foreground: '#F7D774'
-      text_color: '#1E1B26'
-      height: 'text'
-      bold: true
-      line_width: 1
-      line_type: 'solid'
+    -- TODO words in comments: a background and a text colour with bold text; the message is the tooltip. The colours
+    -- come from the ogmkdev_todo_color_* settings (src/embed.c howl_todo_colours)
+    todo_highlight = (text, background) ->
+      highlight.define 'todo',
+        type: highlight.RECTANGLE
+        background: background
+        foreground: background
+        text_color: text
+        height: 'text'
+        bold: true
+        line_width: 1
+        line_type: 'solid'
+    todo_highlight '#1E1B26', '#F7D774'
 
     _G.HOWL_EMBED_INSPECT = (path, rows) ->
       buffer = @_buffer_for_file File(path)
@@ -310,6 +313,14 @@ class Application extends PropertyObject
           r, g, b = hex\match '^#(%x%x)(%x%x)(%x%x)$'
           gutter\set_change_colour kind, {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255} if r
         gutter\refresh!
+
+    -- the colours of the TODO words as #RRGGBB for the text and the background (src/embed.c howl_todo_colours)
+    _G.HOWL_EMBED_TODO_COLOURS = (text, background) ->
+      tr, tg, tb = text\match '^#(%x%x)(%x%x)(%x%x)$'
+      return unless tr
+      todo_highlight text, background
+      for ed in *@editors
+        ed.view\refresh_display! if ed.view
 
     -- the text of the buffer that shows a file, nil when no editor shows it (src/embed.c howl_text)
     _G.HOWL_EMBED_TEXT = (path) ->

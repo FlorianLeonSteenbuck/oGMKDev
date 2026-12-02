@@ -134,6 +134,13 @@ class Editors:
         """The colours of the change stripes in the gutters, as #RRGGBB for added, modified and deleted lines."""
         return self._lib.howl_change_colours(added.encode(), modified.encode(), deleted.encode()) == 0
 
+    def todo_colours(self, text: str, background: str) -> bool:
+        """The colours of the TODO words in the editors, as #RRGGBB for the text and for the background. An older
+        libhowl without the function keeps its colours."""
+        if not hasattr(self._lib, "howl_todo_colours"):
+            return False
+        return self._lib.howl_todo_colours(text.encode(), background.encode()) == 0
+
     TEXT_LIMIT = 4 * 1024 * 1024
 
     def text(self, path: str) -> Optional[str]:

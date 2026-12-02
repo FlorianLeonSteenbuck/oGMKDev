@@ -852,6 +852,14 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         current_line = custom.get("ogmkdev_current_line", "true").strip().lower() not in ("false", "off", "no", "0")
         self.editors.options(path, syntax, current_line)
         self._apply_change_colours()
+        self._apply_todo_colours()
+
+    def _apply_todo_colours(self) -> None:
+        """The colours of the TODO words: the project's ogmkdev_todo_color_* settings."""
+        store = SettingsStore(self.folder)
+        folder_path = os.path.join(self.folder, "_")
+        self.editors.todo_colours(store.value("ogmkdev_todo_color_text", folder_path),
+                                  store.value("ogmkdev_todo_color_background", folder_path))
 
     def _apply_change_colours(self) -> None:
         """The colours of the change stripes in the gutters: the project's ogmkdev_change_color_* settings."""

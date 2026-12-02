@@ -4,6 +4,7 @@
 php = howl.util.lpeg_lexer ->
   c = capture
   ident = (alpha + '_' + '$')^1 * (alpha + digit + '_')^0
+  ident_name = (alpha + '_') * (alpha + digit + '_')^0  -- the name of a heredoc or nowdoc marker
   ws = c 'whitespace', blank
 
   identifier = c 'identifier', ident
@@ -26,6 +27,8 @@ php = howl.util.lpeg_lexer ->
   }
 
   operator = c 'operator', S('+-*/%=<>~&^|!(){}[];.')
+  -- the ? of a nullable type or a ternary (not the ?> that ends PHP code)
+  nullable_mark = c 'operator', P'?' * -P'>'
 
   comment = c 'comment', any {
     any('//', '#') * scan_until eol,
@@ -84,6 +87,7 @@ php = howl.util.lpeg_lexer ->
       special,
       php_start,
       functions,
+      nullable_mark,
       operator,
       number,
       keyword,
@@ -148,7 +152,7 @@ php = howl.util.lpeg_lexer ->
     heredoc_start: sequence {
       c('operator', '<<<'),
       c('string', '"')^-1,
-      c('constant', Cg(alpha^1, 'hd_del')),
+      c('constant', Cg(ident_name, 'hd_del')),
       c('string', '"')^-1,
     }
 
@@ -159,7 +163,8 @@ php = howl.util.lpeg_lexer ->
       (c('string', 1) * V'heredoc_chunk')
     }
 
-    heredoc_end: c('string', eol) * c('constant', match_back('hd_del'))
+    -- the closing marker may be indented (PHP 7.3 and up) and must end the identifier: SQLX is no end of SQL
+    heredoc_end: c('string', eol) * (c('string', blank^1))^-1 * c('constant', match_back('hd_del')) * -(alpha + digit + '_')
 
     nowdoc: sequence {
       V'nowdoc_start'
@@ -170,11 +175,11 @@ php = howl.util.lpeg_lexer ->
     nowdoc_start: sequence {
       c('operator', '<<<'),
       c('string', "'")^-1,
-      c('constant', Cg(alpha^1, 'nd_del')),
+      c('constant', Cg(ident_name, 'nd_del')),
       c('string', "'")^-1,
     }
 
-    nowdoc_end: c('string', eol) * c('constant', match_back('nd_del'))
+    nowdoc_end: c('string', eol) * (c('string', blank^1))^-1 * c('constant', match_back('nd_del')) * -(alpha + digit + '_')
 
  }
 

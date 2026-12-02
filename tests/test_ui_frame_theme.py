@@ -85,9 +85,9 @@ class ThemeTests(unittest.TestCase):
         return colours[0]
 
     def test_the_view_menu_items_show_the_mode_and_the_scheme_of_the_frame(self):
-        frame = self._frame("dark", "jetbrains")
+        frame = self._frame("dark", "classic")
         self.assertTrue(self._state(frame, "dark-theme").get_boolean())
-        self.assertEqual(self._state(frame, "color-scheme").get_string(), "jetbrains")
+        self.assertEqual(self._state(frame, "color-scheme").get_string(), "classic")
 
     def test_dark_theme_switches_the_frame_and_the_howl_theme_and_back(self):
         frame = self._frame()
