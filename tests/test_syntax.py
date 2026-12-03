@@ -11,18 +11,36 @@ from ogmkdev.service import Cancelled
 
 class LanguageForModeTests(unittest.TestCase):
     def test_the_modes_with_a_tokenizer_name_its_language(self):
-        self.assertEqual("php", syntax.language_for("php", "index.php"))
-        self.assertEqual("ecmascript", syntax.language_for("javascript", "app.js"))
-        self.assertEqual("typescript", syntax.language_for("typescript", "app.ts"))
-        self.assertEqual("python", syntax.language_for("python", "tool.py"))
+        self.assertEqual("howl-php", syntax.language_for("php", "index.php"))
+        self.assertEqual("howl-javascript", syntax.language_for("javascript", "app.js"))
+        self.assertEqual("howl-typescript", syntax.language_for("typescript", "app.ts"))
+        self.assertEqual("howl-python", syntax.language_for("python", "tool.py"))
+        self.assertEqual("html", syntax.language_for("html", "index.html"))
         self.assertEqual("baredown", syntax.language_for("baredown", "notes.bd"))
 
     def test_jsx_and_tsx_files_have_their_own_tokenizers(self):
         self.assertEqual("jsx", syntax.language_for("javascript", "view.JSX"))
         self.assertEqual("tsx", syntax.language_for("typescript", "view.tsx"))
 
+    def test_the_modes_of_the_ports_name_their_tokenizers(self):
+        self.assertEqual("markdown", syntax.language_for("markdown", "README.md"))
+        self.assertEqual("coffeescript", syntax.language_for("coffeescript", "app.coffee"))
+        self.assertEqual("litcoffeescript", syntax.language_for("litcoffeescript", "app.litcoffee"))
+        self.assertEqual("cython", syntax.language_for("cython", "module.pyx"))
+        self.assertEqual("erb", syntax.language_for("erb", "view.html.erb"))
+        self.assertEqual("haml", syntax.language_for("haml", "view.haml"))
+        self.assertEqual("jade", syntax.language_for("jade", "view.jade"))
+        self.assertEqual("jinja2", syntax.language_for("jinja2", "page.html.j2"))
+        self.assertEqual("cucumber", syntax.language_for("gherkin", "login.feature"))
+        self.assertEqual("mail", syntax.language_for("mail-mode", "message.eml"))
+
+    def test_a_template_takes_the_base_named_by_its_file_name(self):
+        self.assertEqual("javascript", syntax.dialect_for("erb", "/work/app.js.erb"))
+        self.assertEqual("html", syntax.dialect_for("erb", "/work/notes.erb"))
+        self.assertIsNone(syntax.dialect_for("php", "/work/index.php"))
+
     def test_a_mode_without_a_tokenizer_keeps_its_own_lexer(self):
-        self.assertIsNone(syntax.language_for("lua", "init.lua"))
+        self.assertIsNone(syntax.language_for("unported", "notes.txt"))
         self.assertIsNone(syntax.language_for("", "notes"))
 
 
@@ -90,11 +108,14 @@ class LanguageColourTests(unittest.TestCase):
         self.assertIn(("operator", ";"), pairs)
         self.assertIn(("number", "1"), pairs)
 
-    def test_a_baredown_heading_is_coloured_with_its_marker_on_top(self):
+    def test_a_baredown_heading_is_coloured_with_its_marker(self):
         self.assertEqual([("marker", "="), ("heading", " Title")], coloured("baredown", "= Title\n"))
 
     def test_baredown_inline_code_has_the_code_style(self):
         self.assertEqual([("code", "|x|")], coloured("baredown", "a |x| b\n"))
+
+    def test_a_fenced_baredown_block_is_code_with_its_line_breaks(self):
+        self.assertIn(("code", '\nprint("fenced")\n'), coloured("baredown", '~~~ python\nprint("fenced")\n~~~\n'))
 
     def test_the_code_of_a_template_substitution_is_code(self):
         pairs = coloured("ecmascript", "const s = `a ${this} b`;\n")
@@ -128,6 +149,13 @@ class SyntaxServiceTests(unittest.TestCase):
         self.assertEqual("php", result["mode"])
         self.assertIn((7, 9, "variable"), result["spans"])
         service.shutdown()
+
+    def test_a_template_is_coloured_in_the_base_named_by_its_file_name(self):
+        service = syntax.SyntaxService(lambda result, error: None)
+        cancel = threading.Event()
+        source = "<%= 1 %>\nlet x;"
+        self.assertIn((10, 13, "keyword"), service.run(cancel, "/work/app.js.erb", "erb", "erb", source)["spans"])
+        self.assertNotIn((10, 13, "keyword"), service.run(cancel, "/work/notes.erb", "erb", "erb", source)["spans"])
 
     def test_a_cancelled_job_computes_nothing(self):
         service = syntax.SyntaxService(lambda result, error: None)

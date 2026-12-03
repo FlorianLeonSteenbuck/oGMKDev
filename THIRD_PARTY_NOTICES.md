@@ -9,6 +9,10 @@ works and are distributed under GPL-2.0-or-later (`LICENSE`).
 `ogmkdev/lexers/sql_keywords.py` and `ogmkdev/lexers/sql_lexer.py` port the keyword list and rule
 order of `bundles/basic_modes/lexers/sql.lua` from https://github.com/howl-editor/howl.
 
+The lexer modules of `ogmkdev/lexers/` whose docstring names a Howl lexer (`howl/bundles/*/*_lexer.moon`) port that
+lexer, with `dsl.py` and `peg.py` as the helpers of `howl/lib/howl/util/lpeg_lexer.moon`. `baredown_lexer.py` ports this
+project's own bundle, `howl/bundles/baredown`, and is not part of that list.
+
 MIT License (Howl)
 Copyright 2006-2012 Mitchell; Copyright 2012-2023 Nils Nordman and the Howl developers.
 Permission is granted, free of charge, to use, copy, modify, merge, publish, distribute, sublicense

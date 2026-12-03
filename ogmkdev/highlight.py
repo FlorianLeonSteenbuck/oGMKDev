@@ -50,19 +50,23 @@ _TEMPLATE_LANGUAGES = ("ecmascript", "jsx", "typescript", "tsx")
 # TypeScript: the name that follows one of these keywords is a type
 _TYPE_DECLARATIONS = ("type", "interface", "enum", "class")
 
-# BareDown: the block tokens first, the markers on them, the inline spans on top (a later span is shown)
-_BAREDOWN_LAYER = {"marker": 1, "bold": 2, "italic": 2, "code-inline": 2, "link": 2}
+# the languages whose tokenizers name their tokens with Howl's own styles (ogmkdev/lexers/*_lexer.py, ported from Howl's
+# lexers): their kinds are the styles, with no mapping
+_NATIVE_LANGUAGES = frozenset({
+    "baredown", "c", "coffeescript", "css", "cucumber", "cython", "dart", "erb", "etlua", "go", "haml",
+    "howl-javascript", "howl-python", "howl-typescript", "howl-php",
+    "html", "jade", "jinja2", "lisp", "litcoffeescript", "lua", "mail", "markdown",
+    "moonscript", "nim", "pascal", "ruby", "rust", "terraform", "yaml", "zig",
+})
 
 
 def spans(language: str, source: str, dialect: Optional[str] = None) -> List[Span]:
-    """The coloured spans of source. The tokens come from :mod:`ogmkdev.lexservice`. BareDown colours every token by its
-    kind; its tokens may overlap, and they are listed from the block to the inline spans on top of it."""
+    """The coloured spans of source. The tokens come from :mod:`ogmkdev.lexservice`."""
     found = lexservice.tokens(language, source, dialect)
     if found is None:
         return []
-    if language == "baredown":
-        ordered = sorted(found, key=lambda token: _BAREDOWN_LAYER.get(token.kind, 0))
-        return [(token.kind, token.start, token.end) for token in ordered]
+    if language in _NATIVE_LANGUAGES:
+        return [(token.kind, token.start, token.end) for token in found]
     styles = _STYLES.get(language)
     if styles is None:
         return []

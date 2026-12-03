@@ -9,19 +9,47 @@ services do.
 from __future__ import annotations
 
 import heapq
+import os
 import threading
 from typing import Any, Callable, List, Optional, Tuple
 
 from . import highlight
+from .lexers import modes
 from .service import Cancelled, Service
 
-# the Howl mode of a file and the language of its tokenizer; a mode that is not here keeps its own lexer
+# the Howl mode of a file and the language of its tokenizer: the howl-* ports colour as Howl's lexers do; a mode that is not
+# here keeps its own lexer
 MODE_LANGUAGES = {
-    "php": "php",
-    "javascript": "ecmascript",
-    "typescript": "typescript",
-    "python": "python",
+    "php": "howl-php",
+    "javascript": "howl-javascript",
+    "typescript": "howl-typescript",
+    "python": "howl-python",
+    "html": "html",
     "baredown": "baredown",
+    "markdown": "markdown",
+    "coffeescript": "coffeescript",
+    "litcoffeescript": "litcoffeescript",
+    "cython": "cython",
+    "erb": "erb",
+    "haml": "haml",
+    "jade": "jade",
+    "jinja2": "jinja2",
+    "css": "css",
+    "gherkin": "cucumber",
+    "mail-mode": "mail",
+    "lisp": "lisp",
+    "yaml": "yaml",
+    "c": "c",
+    "go": "go",
+    "rust": "rust",
+    "zig": "zig",
+    "lua": "lua",
+    "moonscript": "moonscript",
+    "terraform": "terraform",
+    "dart": "dart",
+    "nim": "nim",
+    "pascal": "pascal",
+    "ruby": "ruby",
 }
 
 # the names of the styles of highlight.py that Howl's theme (ogmkdev/frame/theme.py, HOWL_STYLES) has under another name
@@ -37,11 +65,17 @@ Span = Tuple[int, int, str]
 def language_for(mode: str, path: str) -> Optional[str]:
     """The tokenizer language of a file in the Howl mode, or None when the mode has no tokenizer here."""
     language = MODE_LANGUAGES.get(mode)
-    if language == "ecmascript" and path.lower().endswith(".jsx"):
+    if language == "howl-javascript" and path.lower().endswith(".jsx"):
         return "jsx"
-    if language == "typescript" and path.lower().endswith(".tsx"):
+    if language == "howl-typescript" and path.lower().endswith(".tsx"):
         return "tsx"
     return language
+
+
+def dialect_for(mode: str, path: str) -> Optional[str]:
+    """The base mode of a template (erb, jinja2, etlua), named by the file name: html when the name names none. None for
+    the other modes, which have no base."""
+    return modes.base_for(mode, os.path.basename(path))
 
 
 def _byte_offsets(source: str) -> Callable[[int], int]:
@@ -58,8 +92,7 @@ def _byte_offsets(source: str) -> Callable[[int], int]:
 
 
 def _painted(found: List[Tuple[str, int, int]]) -> List[Tuple[str, int, int]]:
-    """The spans without overlap: where spans overlap, the one that comes later in the list is shown. BareDown lists its
-    inline spans after the block they sit in, so they are shown on top of it."""
+    """The spans without overlap: where spans overlap, the one that comes later in the list is shown."""
     points = sorted({point for _, start, end in found if end > start for point in (start, end)})
     by_start = sorted((index for index, (_, start, end) in enumerate(found) if end > start),
                       key=lambda index: found[index][1])
@@ -101,7 +134,7 @@ class SyntaxService(Service):
     def run(self, cancel: threading.Event, path: str, mode: str, language: str, source: str) -> Any:
         if cancel.is_set():
             raise Cancelled()
-        found = howl_spans(language, source)
+        found = howl_spans(language, source, dialect_for(mode, path))
         if cancel.is_set():
             raise Cancelled()
         return {"path": path, "mode": mode, "spans": found}
