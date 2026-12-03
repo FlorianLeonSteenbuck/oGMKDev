@@ -2,7 +2,7 @@
 
 import warnings
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 # The Python sources the index reads may hold invalid escape sequences ('\d' in a plain string). Python warns when it
 # parses them: that is a fact about the user's code, not an error of this program, so the warning is not shown.
