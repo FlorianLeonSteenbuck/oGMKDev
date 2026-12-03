@@ -41,7 +41,7 @@ class HowlSpansTests(unittest.TestCase):
             "ecmascript": "const r = /ab+/g; let x = 'é' + 3; // hi\n",
             "typescript": "interface A<T> { x: number; y?: string }\n",
             "python": "def f(x: int) -> str:\n    '''doc'''\n    return f'{x}' # c\n",
-            "baredown": "# Title\n\n* item **bold** and *italic* `code`\n",
+            "baredown": "= Title\n\n- item **bold** and //italic// and |code|\n",
         }
         for language, source in samples.items():
             spans = syntax.howl_spans(language, source)
@@ -67,11 +67,47 @@ class HowlSpansTests(unittest.TestCase):
             spans = syntax.howl_spans("ecmascript", "x" * 8)
         self.assertEqual([(5, 8, "keyword")], spans)
 
-    def test_an_overlapping_span_is_left_out(self):
+    def test_where_spans_overlap_the_later_one_is_shown(self):
         found = [("keyword", 0, 5), ("string", 3, 8), ("number", 8, 9)]
         with mock.patch.object(syntax.highlight, "spans", return_value=found):
             spans = syntax.howl_spans("ecmascript", "x" * 9)
-        self.assertEqual([(1, 6, "keyword"), (9, 10, "number")], spans)
+        self.assertEqual([(1, 4, "keyword"), (4, 9, "string"), (9, 10, "number")], spans)
+
+
+def coloured(language, source):
+    """The (style, text) pairs of the coloured spans of source, as the editor shows them."""
+    encoded = source.encode("utf-8")
+    return [(style, encoded[start - 1:stop - 1].decode("utf-8"))
+            for start, stop, style in syntax.howl_spans(language, source)]
+
+
+class LanguageColourTests(unittest.TestCase):
+    def test_php_colours_the_open_tag_and_the_operators_as_howl_does(self):
+        pairs = coloured("php", "<?php\n$a = 1;\n")
+        self.assertIn(("comment", "<?php"), pairs)
+        self.assertIn(("variable", "$a"), pairs)
+        self.assertIn(("operator", "="), pairs)
+        self.assertIn(("operator", ";"), pairs)
+        self.assertIn(("number", "1"), pairs)
+
+    def test_a_baredown_heading_is_coloured_with_its_marker_on_top(self):
+        self.assertEqual([("marker", "="), ("heading", " Title")], coloured("baredown", "= Title\n"))
+
+    def test_baredown_inline_code_has_the_code_style(self):
+        self.assertEqual([("code", "|x|")], coloured("baredown", "a |x| b\n"))
+
+    def test_the_code_of_a_template_substitution_is_code(self):
+        pairs = coloured("ecmascript", "const s = `a ${this} b`;\n")
+        self.assertIn(("keyword", "this"), pairs)
+        self.assertIn(("operator", "${"), pairs)
+        self.assertIn(("operator", "}"), pairs)
+        self.assertIn(("string", "`a "), pairs)
+        self.assertIn(("string", " b`"), pairs)
+
+    def test_the_name_after_type_interface_enum_or_class_is_a_type(self):
+        pairs = coloured("typescript", "type Email = string;\nclass Box {}\n")
+        self.assertIn(("type", "Email"), pairs)
+        self.assertIn(("type", "Box"), pairs)
 
 
 class SyntaxServiceTests(unittest.TestCase):

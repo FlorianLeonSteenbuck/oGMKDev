@@ -8,6 +8,7 @@ services do.
 
 from __future__ import annotations
 
+import heapq
 import threading
 from typing import Any, Callable, List, Optional, Tuple
 
@@ -24,7 +25,7 @@ MODE_LANGUAGES = {
 }
 
 # the names of the styles of highlight.py that Howl's theme (ogmkdev/frame/theme.py, HOWL_STYLES) has under another name
-HOWL_STYLES = {"regexp": "regex", "attribute": "member", "engine": "type"}
+HOWL_STYLES = {"regexp": "regex", "attribute": "member", "engine": "type", "code-inline": "code"}
 
 # the styles that are not coloured: the theme has no colour for an error token
 UNCOLOURED = frozenset({"error"})
@@ -56,17 +57,39 @@ def _byte_offsets(source: str) -> Callable[[int], int]:
     return table.__getitem__
 
 
+def _painted(found: List[Tuple[str, int, int]]) -> List[Tuple[str, int, int]]:
+    """The spans without overlap: where spans overlap, the one that comes later in the list is shown. BareDown lists its
+    inline spans after the block they sit in, so they are shown on top of it."""
+    points = sorted({point for _, start, end in found if end > start for point in (start, end)})
+    by_start = sorted((index for index, (_, start, end) in enumerate(found) if end > start),
+                      key=lambda index: found[index][1])
+    painted: List[Tuple[str, int, int]] = []
+    open_spans: List[Tuple[int, int]] = []  # (-index, end): the latest span that is still open is on top
+    pointer = 0
+    for position, following in zip(points, points[1:]):
+        while pointer < len(by_start) and found[by_start[pointer]][1] <= position:
+            index = by_start[pointer]
+            heapq.heappush(open_spans, (-index, found[index][2]))
+            pointer += 1
+        while open_spans and open_spans[0][1] <= position:
+            heapq.heappop(open_spans)
+        if not open_spans:
+            continue
+        style = found[-open_spans[0][0]][0]
+        if painted and painted[-1][0] == style and painted[-1][2] == position:
+            painted[-1] = (style, painted[-1][1], following)
+        else:
+            painted.append((style, position, following))
+    return painted
+
+
 def howl_spans(language: str, source: str, dialect: Optional[str] = None) -> List[Span]:
     """The coloured spans of source for the Howl buffer: in order, not overlapping, with the styles of Howl's theme."""
     offset = _byte_offsets(source)
-    found: List[Span] = []
-    last_end = 0  # the character index after the span before
-    for style, start, end in sorted(highlight.spans(language, source, dialect), key=lambda item: item[1]):
-        if style in UNCOLOURED or end <= start or start < last_end:
-            continue
-        last_end = end
-        found.append((offset(start) + 1, offset(end) + 1, HOWL_STYLES.get(style, style)))
-    return found
+    found = [(style, start, end) for style, start, end in highlight.spans(language, source, dialect)
+             if style not in UNCOLOURED]
+    return [(offset(start) + 1, offset(end) + 1, HOWL_STYLES.get(style, style))
+            for style, start, end in _painted(found)]
 
 
 class SyntaxService(Service):
