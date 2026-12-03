@@ -775,6 +775,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._follow_focus(path)
         self._follow_changes(info, path)
         self._follow_todo_marks(info, path)
+        self._follow_syntax(info, path)
         self._sync_loose()
         self._update_progress()
         self._follow_structure(path)

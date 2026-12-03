@@ -444,7 +444,7 @@ Buffer = {
       -- try lexing only up to this line
       text = @sub start_offset, at_line.end_offset
       @styling\clear start_offset, at_line.end_offset, no_notify: true
-      @styling\apply start_offset, lexer(text), no_notify: true
+      @styling\apply start_offset, lexer(text, start_offset), no_notify: true
       new_at_line_eol_style = @styling\at(at_line.end_offset) or 'whitespace'
       if new_at_line_eol_style == at_line_eol_style
         styled = start_line: at_line.nr, end_line: at_line.nr, invalidated: false
@@ -453,7 +453,7 @@ Buffer = {
       @styling\invalidate_from at_line.start_offset, no_notify: true
       end_line = @get_line(to_line) or @get_line(@nr_lines)
       text = @sub start_offset, end_line.end_offset
-      @styling\apply start_offset, lexer(text), no_notify: true
+      @styling\apply start_offset, lexer(text, start_offset), no_notify: true
       @styling.last_pos_styled = end_line.end_offset
       styled = start_line: at_line.nr, end_line: end_line.nr, invalidated: true
 

@@ -19,6 +19,7 @@ from .. import templates  # noqa: E402
 from .. import settings as settings_module  # noqa: E402
 from ..settings import SettingsStore, appearance_mode  # noqa: E402
 from .. import overview, resources  # noqa: E402
+from .. import syntax as syntax_module  # noqa: E402
 from ..outcome import Failure  # noqa: E402
 from .index_view import IndexView  # noqa: E402
 from .resources_view import ResourcesView  # noqa: E402
@@ -162,6 +163,43 @@ class AnalysisMixin:
         digests[path] = digest
         self.editors.todos(path, self._todo_marks(path, text))
 
+    def _follow_syntax(self, info, path) -> None:
+        """The syntax colours of the focused file come from the Python tokenizers (ogmkdev.syntax): the text is read from
+        the Howl buffer, and the file is tokenized again only when its text or its mode changed since the last look. The
+        colours arrive on the GTK thread (see _syntax_arrived)."""
+        if not info or not path:
+            self._syntax_seen = None  # a file that is closed is coloured again when it is opened again
+            return
+        mode = info.get("mode") or ""
+        language = syntax_module.language_for(mode, path)
+        if language is None:
+            return
+        text = self.editors.text(path)
+        if text is None:
+            return
+        seen = (path, mode, hash(text))
+        if getattr(self, "_syntax_seen", None) == seen:
+            return
+        self._syntax_seen = seen
+        self._syntax_service_for_frame().request(path, mode, language, text)
+
+    def _syntax_service_for_frame(self):
+        """The service that tokenizes the files for the Howl editors; it is made when the first file needs it."""
+        service = getattr(self, "_syntax_service", None)
+        if service is None:
+            service = syntax_module.SyntaxService(
+                lambda result, error: GLib.idle_add(self._syntax_arrived, result, error))
+            self._syntax_service = service
+        return service
+
+    def _syntax_arrived(self, result, error) -> bool:
+        """Colours that the service computed: they go to the Howl buffers of the file (on the GTK thread)."""
+        if error:
+            self.set_status(f"syntax colours: {error}")
+        elif result:
+            self.editors.syntax(result["path"], result["mode"], result["spans"])
+        return False  # GLib: run once
+
     def inspect_folder(self) -> None:
         """Inspections of the whole folder: unused and unresolved imports, missing methods, supertypes."""
         self._ensure_index()
@@ -208,6 +246,9 @@ class AnalysisMixin:
         builder = getattr(self, "_index_builder", None)
         if builder is not None:
             builder.shutdown()
+        syntax_service = getattr(self, "_syntax_service", None)
+        if syntax_service is not None:
+            syntax_service.shutdown()  # the colours of the Python tokenizers stop with the window
         self.shutdown_tests()  # a test run ends with the window too
 
     def _deliver_index(self, built, folders, error) -> None:

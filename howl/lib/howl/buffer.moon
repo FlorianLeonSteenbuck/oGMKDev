@@ -6,6 +6,7 @@
 {:File} = howl.io
 {:utf8} = howl.util
 aullar = require 'aullar'
+syntax_spans = require 'howl.syntax_spans'
 
 ffi = require 'ffi'
 ffi_string, ffi_new = ffi.string, ffi.new
@@ -83,6 +84,7 @@ class Buffer extends PropertyObject
     set: (new_mode = {}) =>
       old_mode = @_mode
       @_mode = new_mode
+      @syntax_spans = nil if old_mode != new_mode -- the spans are those of the old mode
       @_apply_lexer!
 
       @_set_config!
@@ -96,11 +98,25 @@ class Buffer extends PropertyObject
       @_syntax_colours = on != false
       @_apply_lexer!
 
+  -- the colours that the frame's Python tokenizers computed for the text (howl.syntax_spans), nil until they come: the
+  -- lexer of the mode colours the text until then
+  @property syntax_spans:
+    get: => @_syntax_spans
+    set: (spans) => @_syntax_spans = spans
+
+  -- the text is styled again from the start; the views draw the new colours as they show the text
+  restyle: =>
+    @_buffer.styling\invalidate_from 1
+
   _apply_lexer: =>
     -- not named mode: that would assign the howl.mode module imported at the top of this file
     active_mode = @_mode or {}
     if active_mode.lexer and @syntax_colours
-      @_buffer.lexer = (text) -> active_mode.lexer text, @
+      @_buffer.lexer = (text, start_offset) ->
+        -- the spans of the frame's Python tokenizers once they came (see HOWL_EMBED_SYNTAX in application.moon)
+        if @_syntax_spans and start_offset
+          return syntax_spans.triples_for @_syntax_spans, start_offset, #text
+        active_mode.lexer text, @
     else
       @_buffer.lexer = nil
 

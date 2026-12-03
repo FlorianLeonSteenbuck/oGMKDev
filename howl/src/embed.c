@@ -233,6 +233,57 @@ int howl_todos(const char *file, const char *rows)
   return 0;
 }
 
+/* Sets the syntax colours of a file from the Python tokenizers: the rows are "start<TAB>stop<TAB>style" in the byte
+   offsets of the buffer (start 1-based, stop after the last byte), for the buffers that show the file in the mode given.
+   See HOWL_EMBED_SYNTAX in application.moon. */
+int howl_syntax(const char *file, const char *mode, const char *rows)
+{
+  if (embedded == NULL)
+    return 1;
+
+  lua_getglobal(embedded, "HOWL_EMBED_SYNTAX");
+  if (!lua_isfunction(embedded, -1)) {
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  lua_pushstring(embedded, file);
+  lua_pushstring(embedded, mode);
+  lua_pushstring(embedded, rows);
+  if (lua_pcall(embedded, 3, 0, 0)) {
+    g_critical("Howl syntax colours of %s failed: %s", file, lua_tostring(embedded, -1));
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  return 0;
+}
+
+/* Copies the style name at a byte offset (1-based) of the buffer that shows a file into out, "" when there is none.
+   Returns 1 when the call cannot be made. See HOWL_EMBED_STYLE_AT in application.moon. */
+int howl_style_at(const char *file, int offset, char *out, int size)
+{
+  out[0] = 0;
+  if (embedded == NULL)
+    return 1;
+
+  lua_getglobal(embedded, "HOWL_EMBED_STYLE_AT");
+  if (!lua_isfunction(embedded, -1)) {
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  lua_pushstring(embedded, file);
+  lua_pushinteger(embedded, offset);
+  if (lua_pcall(embedded, 2, 1, 0)) {
+    g_critical("Howl style of %s failed: %s", file, lua_tostring(embedded, -1));
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  const char *style = lua_tostring(embedded, -1);
+  if (style)
+    snprintf(out, size, "%s", style);
+  lua_pop(embedded, 1);
+  return 0;
+}
+
 /* Copies the breakpoints of the Howl editors, one "path<TAB>line" per line (see HOWL_EMBED_BREAKPOINTS in
    application.moon). */
 int howl_breakpoints(char *out, int size)

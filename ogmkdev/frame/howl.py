@@ -68,6 +68,12 @@ class Editors:
         if hasattr(self._lib, "howl_todos"):  # the TODO marks have a source of their own (libhowl built from this source)
             self._lib.howl_todos.restype = ctypes.c_int
             self._lib.howl_todos.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        if hasattr(self._lib, "howl_syntax"):  # the syntax colours of the Python tokenizers (an older libhowl keeps its lexers)
+            self._lib.howl_syntax.restype = ctypes.c_int
+            self._lib.howl_syntax.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
+        if hasattr(self._lib, "howl_style_at"):
+            self._lib.howl_style_at.restype = ctypes.c_int
+            self._lib.howl_style_at.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
         self._root = root.encode()
         self.count = 0
 
@@ -167,6 +173,25 @@ class Editors:
         lines = [f"{line}\t{start}\t{end}\t{kind}\t{' '.join(message.split())}"
                  for line, start, end, kind, message in rows]
         return self._lib.howl_todos(os.path.abspath(path).encode(), "\n".join(lines).encode("utf-8")) == 0
+
+    def syntax(self, path: str, mode: str, spans) -> bool:
+        """The syntax colours of ``path`` in the Howl buffers that are in ``mode``: spans of (start, stop, style) in the byte
+        offsets of the text, start 1-based and stop after the last byte (ogmkdev.syntax). False when the library has no
+        syntax colours: its own lexers colour the text then."""
+        if not hasattr(self._lib, "howl_syntax"):
+            return False
+        rows = [f"{start}\t{stop}\t{style}" for start, stop, style in spans]
+        return self._lib.howl_syntax(os.path.abspath(path).encode(), mode.encode(),
+                                     "\n".join(rows).encode("utf-8")) == 0
+
+    def style_at(self, path: str, offset: int) -> Optional[str]:
+        """The style name at a byte offset (1-based) of the Howl buffer of ``path``; None when there is none."""
+        if not hasattr(self._lib, "howl_style_at"):
+            return None
+        buffer = ctypes.create_string_buffer(64)
+        if self._lib.howl_style_at(os.path.abspath(path).encode(), offset, buffer, len(buffer)) != 0:
+            return None
+        return buffer.value.decode("utf-8", "replace") or None
 
     def templates(self, path: str, rows: str) -> bool:
         """The code templates of ``path`` for Ctrl+Space in its Howl editors: one row per template,

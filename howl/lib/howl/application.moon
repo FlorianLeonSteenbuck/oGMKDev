@@ -205,6 +205,7 @@ class Application extends PropertyObject
     -- error hints of a file: wavy underlines with the message as tooltip at the line, from the
     -- frame's diagnostics (src/embed.c howl_inspect). Rows: "line<TAB>start<TAB>end<TAB>type<TAB>message"
     inspection_api = require 'howl.inspect'
+    syntax_spans = require 'howl.syntax_spans'
     highlight = howl.ui.highlight
     highlight.define_default 'hint',
       type: highlight.WAVY_UNDERLINE
@@ -259,6 +260,31 @@ class Application extends PropertyObject
             :message
           }
       inspection_api.publish buffer, 'ogmkdev-todo', items
+
+    -- the syntax colours of a file from the frame's Python tokenizers (src/embed.c howl_syntax): rows as in
+    -- howl.syntax_spans, in the byte offsets of the buffer. They go to the buffers that show the file in the mode the
+    -- frame tokenized, so a buffer that changed its mode keeps its colours until the frame sends the spans of that mode
+    _G.HOWL_EMBED_SYNTAX = (path, mode, rows) ->
+      file = File(path)
+      spans = syntax_spans.parse_rows rows
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file and buffer.mode and buffer.mode.name == mode
+        buffer.syntax_spans = spans
+        buffer\restyle!
+        ed.view\refresh_display! if ed.view
+
+    -- the style name at a byte offset (1-based) of the buffer that shows a file, nil when there is none; the styling is
+    -- made up to that offset first (src/embed.c howl_style_at, used by the frame's tests)
+    _G.HOWL_EMBED_STYLE_AT = (path, offset) ->
+      file = File(path)
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file
+        return nil unless offset >= 1 and offset <= #buffer.text
+        buffer._buffer\ensure_styled_to pos: offset
+        return buffer._buffer.styling\at offset
+      nil
 
     -- the changes of a file since it was saved: one "line<TAB>kind" row each, kind added, changed or
     -- deleted; they are markers on the first character of the lines and the gutter shows them as stripes
