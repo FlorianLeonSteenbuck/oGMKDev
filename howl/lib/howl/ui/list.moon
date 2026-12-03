@@ -315,6 +315,10 @@ class List extends PropertyObject
       highlight.apply 'list_highlight', @buffer, ranges
 
   _write_status: (pos) =>
+    -- too short for one item: there is no page, so the status does not count items
+    if @has_items and @page_size < 1
+      return @buffer\insert '(no room)\n', pos, 'comment'
+
     last_idx = @page_start_idx + @page_size - 1
     if #@_items < last_idx
       last_idx = #@_items
@@ -347,6 +351,7 @@ class List extends PropertyObject
       @opts.on_selection_change @selection
 
   _scroll_to: (idx) =>
+    return unless @page_size > 0 -- no page to scroll to: the list shows only its status line
     if @page_start_idx <= idx and @page_start_idx + @page_size > idx
       return
 

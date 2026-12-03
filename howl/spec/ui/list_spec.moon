@@ -105,10 +105,18 @@ first    item one
       assert.equal 3, list.rows_shown
       assert.equal 3, list.page_size
 
-    it 'errors if height is insufficient to show at least one item', ->
+    it 'shows its status line instead of failing if height is insufficient to show at least one item', ->
       items = {'one', 'two' }
       list.max_rows = 0
-      assert.raises 'insufficient height', -> list\update!
+      list\update!
+      assert.equal 0, list.page_size
+      assert.equal 1, list.rows_shown
+      assert.equal '(no room)\n', buf.text
+
+      list.max_rows = math.huge
+      list\update!
+      assert.equal 2, list.page_size
+      assert.match buf.text, 'one'
 
     it 'it takes headers into account when set', ->
       items = {'one', 'two', 'three'}

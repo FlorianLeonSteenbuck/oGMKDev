@@ -965,7 +965,7 @@ describe 'Buffer', ->
 
         b\refresh_styling_at 2, 3
 
-        assert.spy(b.lexer).was_called_with '56\n'
+        assert.spy(b.lexer).was_called_with '56\n', 5
         assert.same { 1, 'operator', 2 }, b.styling\get(5, 7)
 
       it 'falls back to a full lexing if newly lexed line is part of a block', ->
@@ -1000,7 +1000,7 @@ describe 'Buffer', ->
 
         b\refresh_styling_at 3, 4
 
-        assert.spy(b.lexer).was_called_with '56\n89\n'
+        assert.spy(b.lexer).was_called_with '56\n89\n', 5
         assert.same { 1, 'operator', 4 }, b.styling\get(5, 7)
         assert.same { 1, 'operator', 3 }, b.styling\get(8, 10)
 
@@ -1011,7 +1011,7 @@ describe 'Buffer', ->
         b.styling\set 1, 10, 'my_block'
         res = b\refresh_styling_at 2, 3
         assert.spy(b.lexer).was_called(1)
-        assert.spy(b.lexer).was_called_with '123\n56\n'
+        assert.spy(b.lexer).was_called_with '123\n56\n', 1
         assert.same { start_line: 2, end_line: 2, invalidated: false }, res
 
       it 'lexes the full range if the new styling indicates a block change', ->
@@ -1020,8 +1020,8 @@ describe 'Buffer', ->
         b.styling\set 1, 10, 'my_block'
         res = b\refresh_styling_at 2, 3
         assert.spy(b.lexer).was_called(2)
-        assert.spy(b.lexer).was_called_with '123\n56\n'
-        assert.spy(b.lexer).was_called_with '123\n56\n89\n'
+        assert.spy(b.lexer).was_called_with '123\n56\n', 1
+        assert.spy(b.lexer).was_called_with '123\n56\n89\n', 1
         assert.same { start_line: 2, end_line: 3, invalidated: true }, res
 
     it 'returns the styled range', ->
@@ -1035,7 +1035,7 @@ describe 'Buffer', ->
         b.text = '123\n56\n89\n'
         b.lexer = spy.new -> { 1, 'operator', 2 }
         res = b\refresh_styling_at 1, 3, force_full: true
-        assert.spy(b.lexer).was_called_with '123\n56\n89\n'
+        assert.spy(b.lexer).was_called_with '123\n56\n89\n', 1
         assert.same { start_line: 1, end_line: 3, invalidated: true }, res
 
     context 'notifications', ->
@@ -1055,7 +1055,7 @@ describe 'Buffer', ->
         b.lexer = spy.new -> { 1, 'string', 7 }
         b.styling\set 1, 6, 'string' -- block from 1st to 2nd line
         res = b\refresh_styling_at 2, 3
-        assert.spy(b.lexer).was_called_with '123\n56\n' -- both lines b.lexer due to block
+        assert.spy(b.lexer).was_called_with '123\n56\n', 1 -- both lines b.lexer due to block
         -- but only the second line is effectively restyled
         assert.same { start_line: 2, end_line: 2, invalidated: false }, res
 

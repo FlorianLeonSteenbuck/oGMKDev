@@ -11,8 +11,6 @@ class MoonscriptMode
       @api = .api
       @completers = .completers
 
-  default_config:
-
   comment_syntax: '--'
 
   indentation: {
