@@ -8,8 +8,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from . import baredown
-from .lexers import ecmascript_lexer, php_lexer, python_lexer, sql_lexer, typescript_lexer
+from . import lexservice
 
 Span = Tuple[str, int, int]
 
@@ -25,25 +24,28 @@ _SQL_STYLE = {"keyword": "keyword", "string": "string", "comment": "comment", "n
               "engine": "engine", "operator": "operator"}
 
 
+# the style of each token kind per language; a token kind not listed is not coloured
+_STYLES = {
+    "ecmascript": _ECMASCRIPT_STYLE,
+    "typescript": _TYPESCRIPT_STYLE,
+    "tsx": _TYPESCRIPT_STYLE,
+    # JSX text is not code for the lexer: its error tokens are not coloured
+    "jsx": {kind: style for kind, style in _ECMASCRIPT_STYLE.items() if kind != "error"},
+    "php": _PHP_STYLE,
+    "sql": _SQL_STYLE,
+    "python": _PYTHON_STYLE,
+    "pypy": _PYTHON_STYLE,
+}
+
+
 def spans(language: str, source: str, dialect: Optional[str] = None) -> List[Span]:
-    if language == "ecmascript":
-        return [(_ECMASCRIPT_STYLE[t.kind], t.start, t.end)
-                for t in ecmascript_lexer.tokenize(source) if t.kind in _ECMASCRIPT_STYLE]
-    if language in ("typescript", "tsx"):
-        return [(_TYPESCRIPT_STYLE[t.kind], t.start, t.end)
-                for t in typescript_lexer.tokenize(source) if t.kind in _TYPESCRIPT_STYLE]
-    if language == "jsx":  # JSX text is not code for the lexer: its error tokens are not coloured
-        return [(_ECMASCRIPT_STYLE[t.kind], t.start, t.end)
-                for t in ecmascript_lexer.tokenize(source) if t.kind in _ECMASCRIPT_STYLE and t.kind != "error"]
+    """The coloured spans of source. The tokens come from :mod:`ogmkdev.lexservice`; baredown colours every token by its kind."""
+    found = lexservice.tokens(language, source, dialect)
+    if found is None:
+        return []
     if language == "baredown":
-        return [(t.kind, t.start, t.end) for t in baredown.tokenize(source)]
-    if language == "php":
-        return [(_PHP_STYLE[t.kind], t.start, t.end)
-                for t in php_lexer.tokenize(source) if t.kind in _PHP_STYLE]
-    if language == "sql":
-        return [(_SQL_STYLE[t.kind], t.start, t.end)
-                for t in sql_lexer.tokenize(source, dialect) if t.kind in _SQL_STYLE]
-    if language in ("python", "pypy"):
-        return [(_PYTHON_STYLE[t.kind], t.start, t.end)
-                for t in python_lexer.tokenize(source) if t.kind in _PYTHON_STYLE]
-    return []
+        return [(token.kind, token.start, token.end) for token in found]
+    styles = _STYLES.get(language)
+    if styles is None:
+        return []
+    return [(styles[token.kind], token.start, token.end) for token in found if token.kind in styles]
