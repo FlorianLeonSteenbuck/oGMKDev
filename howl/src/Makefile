@@ -16,10 +16,11 @@ LUAJIT_ARCHIVE = $(LUAJIT)/src/libluajit.a
 LUAJIT_URL = https://download.howl.io/luajit/$(LUAJIT_VER).tar.gz
 
 LPEG_VER = lpeg-0.10.2
-LPEG_CHECKSUM = d1a7698e4bcd0ac305633774062d22b27300a41673c3d733ea9993244a64ea6f
+LPEG_TAG = 0.10.2
+LPEG_COMMIT = 5f092697640a48aa96195c2bdf2e5ab801e19b92
 LPEG = deps/$(LPEG_VER)
 LPEG_OBJECT = $(LPEG)/lpeg.o
-LPEG_URL = http://nordman.org/mirror/lpeg/$(LPEG_VER).tar.gz
+LPEG_REPO = https://github.com/LuaDist/lpeg.git
 
 CFLAGS = -Wall -O2 -g $(LUAJIT_CFLAGS) $(GTK_CFLAGS) -DHOWL_PREFIX=$(PREFIX)
 ARCHIVES = $(LUAJIT_ARCHIVE)
@@ -46,19 +47,24 @@ howl: ${OBJECTS} main.h $(ARCHIVES) $(DEP_OBJECTS) Makefile
 ${OBJECTS}: %.o : %.c main.h $(LUAJIT)
 	${CC} -c $< ${CFLAGS}
 
-$(LPEG):
-	@tools/download $(LPEG_URL) $(LPEG_CHECKSUM) tar xzf {file} -C deps
+deps:
+	@mkdir -p deps
+
+$(LPEG): | deps
+	git clone -q --depth 1 --branch $(LPEG_TAG) $(LPEG_REPO) $@
+	@test "$$(git -C $@ rev-parse HEAD)" = "$(LPEG_COMMIT)" || { rm -rf $@; echo "lpeg: tag $(LPEG_TAG) is not commit $(LPEG_COMMIT)" >&2; exit 1; }
+	@rm -rf $@/.git
 
 $(LPEG_OBJECT): $(LPEG) $(LUAJIT)
-	cd ${LPEG} && $(MAKE) lpeg.o LUADIR=../../$(LUAJIT)/src
+	${CC} -c -O2 -fPIC $(LUAJIT_CFLAGS) -o $@ $(LPEG)/lpeg.c
 
-$(LUAJIT):
+$(LUAJIT): | deps
 	@tools/download $(LUAJIT_URL) $(LUAJIT_CHECKSUM) tar xzf {file} -C deps
 	@sed -e 's/LUA_IDSIZE[[:space:]]*[0-9][0-9]*/LUA_IDSIZE 120/' $(LUAJIT)/src/luaconf.h > $(LUAJIT)/src/luaconf.h.new
 	@mv $(LUAJIT)/src/luaconf.h.new $(LUAJIT)/src/luaconf.h
 
 $(LUAJIT_ARCHIVE): $(LUAJIT)
-	cd ${LUAJIT} && $(MAKE) XCFLAGS="-DLUAJIT_ENABLE_LUA52COMPAT"
+	cd ${LUAJIT} && $(MAKE) XCFLAGS="-DLUAJIT_ENABLE_LUA52COMPAT -fPIC"
 
 deps-download: $(LUAJIT) $(LPEG)
 
@@ -77,7 +83,7 @@ bytecode: howl
 	@find ../lib ../bundles \( -name '*.lua' -o -name '*.moon' \) ! -name '*_spec.moon' | xargs ./howl --compile
 
 # Howl as a library for GTK programs (src/embed.c)
-libhowl.so: embed.c process_helpers.c main.h $(DEP_OBJECTS)
+libhowl.so: embed.c process_helpers.c main.h $(ARCHIVES) $(DEP_OBJECTS)
 	${CC} -shared -fPIC $(CFLAGS) -o libhowl.so embed.c process_helpers.c $(DEP_OBJECTS) ${ARCHIVES} ${LIBS}
 
 install: all

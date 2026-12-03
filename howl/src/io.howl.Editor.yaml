@@ -41,11 +41,11 @@ modules:
         sha256: '315e503d714832dfd0fd29a4c2ebaf666b2e63d58e65b7575be1d38121d75dd5'
         strip-components: 0
         dest: 'src/deps'
-      - type: archive
-        url: 'http://nordman.org/mirror/lpeg/lpeg-0.10.2.tar.gz'
-        sha256: 'd1a7698e4bcd0ac305633774062d22b27300a41673c3d733ea9993244a64ea6f'
-        strip-components: 0
-        dest: 'src/deps'
+      - type: git
+        url: 'https://github.com/LuaDist/lpeg.git'
+        tag: '0.10.2'
+        commit: '5f092697640a48aa96195c2bdf2e5ab801e19b92'
+        dest: 'src/deps/lpeg-0.10.2'
       - type: file
         path: '../lint_config.moon'
       - type: dir
