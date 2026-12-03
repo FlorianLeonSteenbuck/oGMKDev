@@ -24,7 +24,7 @@ class LiveTodoTests(FrameTestCase):
         self.assertEqual(1, todos.call_count)
         rows = todos.call_args[0][1]
         self.assertEqual(1, len(rows))
-        self.assertEqual((1, "todo"), (rows[0][0], rows[0][3]))
+        self.assertEqual((1, "todo-todo"), (rows[0][0], rows[0][3]))  # the kind names the keyword: TODO
         self.assertIn("typed", rows[0][4])
 
     def test_nothing_is_sent_while_the_buffer_is_saved(self):

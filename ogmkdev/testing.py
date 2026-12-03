@@ -3,10 +3,11 @@
 ``find_runners`` looks at the files of a folder and names one runner for each kind of test: PHPUnit, CasperJS, PhantomJS (one
 run per script), Python (pytest, or the unittest files through ``junit_unittest.py``), Node (``node --test``), Go
 (``go test``), Rust (``cargo test``) and Java (Maven or Gradle). A runner whose command is not installed is still listed,
-with the reason, so the list shows what could not run. ``TestService`` runs the runners one after another in a thread of its
-own (see service.py): a run can be cancelled, which ends its process group, and each finished run goes to ``on_result`` at
-once. A run is read from the report file its command writes (JUnit or xUnit XML), from its output (TAP, the JSON events of
-``go test``, the lines of ``cargo test``), or from its exit code (a script).
+with the reason, so the list shows what could not run. ``RunnerService`` runs one runner in a thread of its own (see
+service.py), and ``RunnerServices`` keeps one such service for each runner: a runner is started, cancelled and watched on
+its own, and runners run side by side. A run can be cancelled, which ends its process group, and each finished run goes to
+the deliver callback at once. A run is read from the report file its command writes (JUnit or xUnit XML), from its output
+(TAP, the JSON events of ``go test``, the lines of ``cargo test``), or from its exit code (a script).
 """
 
 from __future__ import annotations
@@ -380,30 +381,65 @@ def run_runner(runner: Runner, cancel: Optional[threading.Event] = None) -> RunR
         shutil.rmtree(temp, ignore_errors=True)
 
 
-class TestService(Service):
-    """The unit tests as a service: the runners run one after another in a thread of their own. A cancelled run ends its
-    process group; ``on_result`` hears each run as it finishes (from the job's thread, so the GUI hands it over)."""
+class RunnerService(Service):
+    """One runner as a service of its own: ``request(runner)`` runs it in a thread of its own. The result of the run goes to
+    the deliver callback as (result, error), unless the run was cancelled: then nothing is delivered."""
 
     label = "Tests"
 
-    def __init__(self, deliver, progress=None, on_result: Optional[Callable[[RunResult], None]] = None):
-        super().__init__(deliver, progress)
-        self.on_result = on_result
+    def run(self, cancel: threading.Event, runner: Runner) -> RunResult:
+        result = run_runner(runner, cancel)
+        if cancel.is_set():
+            raise Cancelled("the test run was cancelled")
+        return result
 
-    def run(self, cancel: threading.Event, runners: Sequence[Runner]) -> List[RunResult]:
-        self.progress.expect(len(runners))
-        results: List[RunResult] = []
-        for runner in runners:
-            if cancel.is_set():
-                raise Cancelled("the test run was cancelled")
-            result = run_runner(runner, cancel)
-            if cancel.is_set():
-                raise Cancelled("the test run was cancelled")
-            results.append(result)
-            if self.on_result is not None:
-                self.on_result(result)
-            self.progress.step()
-        return results
+
+class RunnerServices:
+    """The runners of a folder, each one a service of its own: a runner is started, cancelled and watched alone, and the
+    runners run side by side. ``deliver(runner, result, error)`` hears each finished run, from the job's thread (the GUI
+    hands it over). A runner that runs already is not started again."""
+
+    def __init__(self, deliver: Callable[[Runner, Optional[RunResult], Optional[str]], None]) -> None:
+        self._deliver = deliver
+        self._services: Dict[Tuple[str, str], RunnerService] = {}
+
+    @staticmethod
+    def key(runner: Runner) -> Tuple[str, str]:
+        """What makes a runner one runner: its folder and its name."""
+        return runner.folder, runner.name
+
+    def _service(self, runner: Runner) -> RunnerService:
+        key = self.key(runner)
+        if key not in self._services:
+            self._services[key] = RunnerService(lambda result, error, runner=runner: self._deliver(runner, result, error))
+        return self._services[key]
+
+    def spawn(self, runner: Runner) -> bool:
+        """Starts the runner in its service; False when it runs already, or the services are shut down."""
+        service = self._service(runner)
+        if service.busy or service.closed:
+            return False
+        service.request(runner)
+        return True
+
+    def busy(self, runner: Runner) -> bool:
+        service = self._services.get(self.key(runner))
+        return service is not None and service.busy
+
+    def running(self) -> int:
+        """How many runners run now."""
+        return sum(1 for service in self._services.values() if service.busy)
+
+    def cancel(self, runner: Runner) -> None:
+        """Ends the run of the runner if it runs: its process group ends, and nothing is delivered for it."""
+        service = self._services.get(self.key(runner))
+        if service is not None:
+            service.cancel()
+
+    def shutdown(self) -> None:
+        """Ends every service for good: the running runs are cancelled, and no run starts afterwards."""
+        for service in self._services.values():
+            service.shutdown()
 
 
 def counts(results: Iterable[RunResult]) -> Dict[str, int]:

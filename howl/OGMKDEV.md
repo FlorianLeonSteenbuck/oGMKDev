@@ -28,8 +28,10 @@ Howl window: one editor view per instance, started with the files on the command
 
 - **TODOs in comments.** Words from `ogmkdev_todo_keywords` (default `FIXME:1,XXX:2,HACK:2,TODO:3,NOTE:5`,
   the number is the priority, 1 the most urgent) are highlighted when they are inside a comment, using the
-  lexer's comment style. Each priority has its own colour; `ogmkdev_todo_highlight = off` turns the
-  highlight off. The highlight follows the edits: changed buffers are rescanned once a second.
+  lexer's comment style. Each keyword has a style of its own, set in Settings > Colors > TODO (text and background
+  colour, bold, italic, underline, strikethrough); the other keywords share the standard style. The marks are named
+  by kind: `todo` for the standard style, `todo-fixme` for FIXME and so on, and `howl_todo_styles` hands the styles
+  to Howl. `ogmkdev_todo_highlight = off` turns the highlight off. The highlight follows the edits: changed buffers are rescanned once a second.
 - **TODO overview.** Ctrl+Alt+T lists the TODOs of all open buffers, sorted by priority, file and line;
   Enter jumps to the line.
 - **Custom highlighting.** `ogmkdev_highlights` in the Howl configuration takes `text=#colour` pairs

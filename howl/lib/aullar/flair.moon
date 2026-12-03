@@ -209,13 +209,17 @@ get_text_object = (display_line, start_offset, end_offset, flair) ->
     attributes\insert_before Attribute.Weight(Pango.WEIGHT_BOLD)
   if flair.italic
     attributes\insert_before Attribute.Style(Pango.STYLE_ITALIC)
+  if flair.underline
+    attributes\insert_before Attribute.Underline(Pango.UNDERLINE_SINGLE)
+  if flair.strike_through
+    attributes\insert_before Attribute.Strikethrough(true)
   layout.attributes = attributes
 
   width, height = layout\get_pixel_size!
   :layout, :width, :height
 
 need_text_object = (flair) ->
-  flair.text_color or flair.height == 'text' or flair.bold or flair.italic
+  flair.text_color or flair.height == 'text' or flair.bold or flair.italic or flair.underline or flair.strike_through
 
 {
   CUSTOM: 'custom'
@@ -330,7 +334,7 @@ need_text_object = (flair) ->
       flair.draw flair, start_x, flair_y, width, height, cr
       cr\restore!
 
-      if flair.text_color
+      if flair.text_color or flair.underline or flair.strike_through
         cr\save!
         if base_x > 0
           cr\rectangle x, text_object_y, clip.x2 - x, clip.y2

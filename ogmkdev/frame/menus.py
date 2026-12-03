@@ -1,5 +1,17 @@
-"""The menu bar of the frame. Each entry is (label, action name, accelerator, target): a target is
-the name of a Window method, or "howl:<command>" for a Howl command in the focused editor."""
+"""The menu bar of the frame. Each entry is (label, action name, accelerator, target): a target is the name of a Window
+method, or "howl:<command>" for a Howl command in the focused editor. A Group is a submenu of its own with entries of its
+own; None between entries starts a new section, which the menu draws apart with a separator.
+"""
+
+from typing import Iterator, NamedTuple, Tuple
+
+
+class Group(NamedTuple):
+    """A submenu: its label in the menu it is in, and its entries (actions, groups, and None for a separator)."""
+
+    label: str
+    entries: tuple
+
 
 MENUS = (
     ("File", (
@@ -41,33 +53,46 @@ MENUS = (
         ("Restore Panels", "restore-panels", "", "restore_panels"),
     )),
     ("Tools", (
-        ("Search in Files...", "search-in-files", "<Control><Shift>f", "focus_find"),
-        ("Go to Definition...", "go-to-definition", "", "go_to_definition"),
-        ("Find Implementations", "find-implementations", "", "find_implementations"),
-        ("Show Type Hierarchy", "show-hierarchy", "", "show_hierarchy"),
-        ("Show Structure", "show-structure", "<Control><Alt>s", "show_structure"),
-        ("Show Preview", "show-preview", "<Control><Alt>p", "show_preview"),
-        ("New React Component...", "new-react", "", "new_react_component"),
-        ("New Vue Component...", "new-vue", "", "new_vue_component"),
-        ("New Svelte Component...", "new-svelte", "", "new_svelte_component"),
-        ("New Angular Component...", "new-angular", "", "new_angular_component"),
-        ("New Lit Component...", "new-lit", "", "new_lit_component"),
-        ("Inspect Project", "inspect-folder", "", "inspect_folder"),
-        ("Refresh Index", "refresh-index", "", "refresh_index"),
-        ("Show Index Overview", "show-index-view", "", "show_index_view"),
-        ("Run Tests", "run-tests", "", "run_tests"),
-        ("Stop Tests", "stop-tests", "", "stop_tests"),
-        ("Show Tests", "show-tests", "", "show_tests"),
-        ("Stop Indexing", "stop-indexing", "", "stop_indexing"),
+        Group("Navigate", (
+            ("Search in Files...", "search-in-files", "<Control><Shift>f", "focus_find"),
+            ("Go to Definition...", "go-to-definition", "", "go_to_definition"),
+            ("Find Implementations", "find-implementations", "", "find_implementations"),
+            ("Show Type Hierarchy", "show-hierarchy", "", "show_hierarchy"),
+            ("Show Structure", "show-structure", "<Control><Alt>s", "show_structure"),
+            ("Show Preview", "show-preview", "<Control><Alt>p", "show_preview"),
+            ("Show TODOs", "show-todos", "<Control><Alt>t", "show_todos"),
+            ("Show Current File in Files", "reveal-file", "", "reveal_current_file"),
+        )),
+        Group("New Component", (
+            ("React...", "new-react", "", "new_react_component"),
+            ("Vue...", "new-vue", "", "new_vue_component"),
+            ("Svelte...", "new-svelte", "", "new_svelte_component"),
+            ("Angular...", "new-angular", "", "new_angular_component"),
+            ("Lit...", "new-lit", "", "new_lit_component"),
+        )),
+        Group("Index", (
+            ("Inspect Project", "inspect-folder", "", "inspect_folder"),
+            ("Refresh Index", "refresh-index", "", "refresh_index"),
+            ("Show Index Overview", "show-index-view", "", "show_index_view"),
+            ("Stop Indexing", "stop-indexing", "", "stop_indexing"),
+            ("Clear Index and Rebuild", "clear-index", "", "clear_index"),
+        )),
+        Group("Tests", (
+            ("Run Tests", "run-tests", "", "run_tests"),
+            ("Run Selected Runner", "run-test-runner", "", "run_selected_test_runner"),
+            ("Stop Tests", "stop-tests", "", "stop_tests"),
+            ("Stop Selected Runner", "stop-test-runner", "", "stop_selected_test_runner"),
+            ("Show Tests", "show-tests", "", "show_tests"),
+        )),
+        Group("Git", (
+            ("Show Git Changes", "show-git", "<Control><Alt>g", "show_git"),
+            ("Show Changes", "show-changes", "", "show_changes"),
+            ("Stage Selected Files", "git-stage", "", "git_stage"),
+            ("Unstage Selected Files", "git-unstage", "", "git_unstage"),
+            ("Commit Staged...", "git-commit", "", "git_commit"),
+        )),
+        None,
         ("Show Resources", "show-resources", "", "show_resources_view"),
-        ("Clear Index and Rebuild", "clear-index", "", "clear_index"),
-        ("Show Git Changes", "show-git", "<Control><Alt>g", "show_git"),
-        ("Show Changes", "show-changes", "", "show_changes"),
-        ("Stage Selected Files", "git-stage", "", "git_stage"),
-        ("Unstage Selected Files", "git-unstage", "", "git_unstage"),
-        ("Commit Staged...", "git-commit", "", "git_commit"),
-        ("Show Current File in Files", "reveal-file", "", "reveal_current_file"),
-        ("Show TODOs", "show-todos", "<Control><Alt>t", "show_todos"),
         ("Export Documentation (HTML)...", "export-docs", "", "export_documentation"),
     )),
     ("Settings", (
@@ -109,3 +134,27 @@ CONTEXT_MENU = (
 
 # Entries that are not wired yet (their status line says so); none at the moment
 PENDING: dict = {}
+
+
+def actions(entries, path: Tuple[str, ...] = ()) -> Iterator[Tuple[Tuple[str, ...], tuple]]:
+    """Every action of ``entries`` and of their submenus, as (menu path, action entry). The path names the menus the action
+    is in, the title of the menu bar first."""
+    for entry in entries:
+        if isinstance(entry, Group):
+            yield from actions(entry.entries, path + (entry.label,))
+        elif entry is not None:
+            yield path, entry
+
+
+def all_actions() -> Iterator[Tuple[Tuple[str, ...], tuple]]:
+    """Every action of the menu bar, as (menu path, action entry)."""
+    for title, entries in MENUS:
+        yield from actions(entries, (title,))
+
+
+def menu_path(name: str) -> str:
+    """The menu path of an action as the hints name it, for example "Tools > Navigate > Show Structure"."""
+    for path, (label, action, _accelerator, _target) in all_actions():
+        if action == name:
+            return " > ".join((*path, label))
+    raise KeyError(name)

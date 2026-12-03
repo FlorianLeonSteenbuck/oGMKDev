@@ -68,6 +68,9 @@ class Editors:
         if hasattr(self._lib, "howl_todos"):  # the TODO marks have a source of their own (libhowl built from this source)
             self._lib.howl_todos.restype = ctypes.c_int
             self._lib.howl_todos.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        if hasattr(self._lib, "howl_todo_styles"):  # the styles of the TODO words (an older libhowl keeps its styles)
+            self._lib.howl_todo_styles.restype = ctypes.c_int
+            self._lib.howl_todo_styles.argtypes = [ctypes.c_char_p]
         if hasattr(self._lib, "howl_syntax"):  # the syntax colours of the Python tokenizers (an older libhowl keeps its lexers)
             self._lib.howl_syntax.restype = ctypes.c_int
             self._lib.howl_syntax.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
@@ -140,12 +143,15 @@ class Editors:
         """The colours of the change stripes in the gutters, as #RRGGBB for added, modified and deleted lines."""
         return self._lib.howl_change_colours(added.encode(), modified.encode(), deleted.encode()) == 0
 
-    def todo_colours(self, text: str, background: str) -> bool:
-        """The colours of the TODO words in the editors, as #RRGGBB for the text and for the background. An older
-        libhowl without the function keeps its colours."""
-        if not hasattr(self._lib, "howl_todo_colours"):
+    def todo_styles(self, rows) -> bool:
+        """The styles of the TODO words in the editors: rows of (kind, text colour, background colour, bold, italic,
+        underline, strikethrough) as #RRGGBB and flags (todos.mark_kind names the kinds). An older libhowl without the
+        function keeps its styles."""
+        if not hasattr(self._lib, "howl_todo_styles"):
             return False
-        return self._lib.howl_todo_colours(text.encode(), background.encode()) == 0
+        lines = [f"{kind}\t{text}\t{background}\t{int(bold)}\t{int(italic)}\t{int(underline)}\t{int(strike)}"
+                 for kind, text, background, bold, italic, underline, strike in rows]
+        return self._lib.howl_todo_styles("\n".join(lines).encode("utf-8")) == 0
 
     TEXT_LIMIT = 4 * 1024 * 1024
 

@@ -17,6 +17,7 @@ from .classdiagram import ClassDiagram  # noqa: E402
 from .theme import palette_for  # noqa: E402
 from ..history import LocalHistory  # noqa: E402
 from ..workspace import workspace_files  # noqa: E402
+from .menus import menu_path  # noqa: E402
 from .panels import _scrolled, _text_view  # noqa: E402
 
 MAX_RESULTS = 500
@@ -42,7 +43,7 @@ class ToolsMixin:
             self.hierarchy_view.append_column(Gtk.TreeViewColumn(heading, Gtk.CellRendererText(), text=index))
         self.hierarchy_view.connect("row-activated", self._on_hierarchy_activated)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        box.append(Gtk.Label(label="Place the cursor on a class, then Tools > Show Type Hierarchy.", xalign=0,
+        box.append(Gtk.Label(label=f"Place the cursor on a class, then {menu_path('show-hierarchy')}.", xalign=0,
                              wrap=True))
         self.class_diagram = ClassDiagram(lambda path, line, column: self.open_file(path, line, column))
         self.class_diagram.set_palette(palette_for(self.mode, self.scheme))

@@ -13,7 +13,8 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from ogmkdev import __version__, filetemplates, index as index_module, markup, newclass, projects, scaffold  # noqa: E402
-from ogmkdev.settings import ATTACHED_KEY, SETTINGS_BY_KEY, SettingsStore, appearance_mode, folder_list, folders_text  # noqa: E402
+from ogmkdev.settings import (ATTACHED_KEY, SETTINGS_BY_KEY, SettingsStore, appearance_mode, folder_list,  # noqa: E402
+                              folders_text, todo_style_rows)
 from ogmkdev.theme import MODES, SCHEMES  # noqa: E402
 from ogmkdev.outcome import Failure  # noqa: E402
 from ogmkdev.progress import Progress  # noqa: E402
@@ -28,7 +29,7 @@ from . import theme  # noqa: E402
 from .editors import EditorArea  # noqa: E402
 from .howl import Editors  # noqa: E402
 from .links_dialog import LinksDialog  # noqa: E402
-from .menus import CONTEXT_MENU, MENUS, PENDING  # noqa: E402
+from .menus import CONTEXT_MENU, MENUS, PENDING, Group, all_actions  # noqa: E402
 from .panels import PanelsMixin  # noqa: E402
 from .tabs import TabsMixin  # noqa: E402
 from .tools import ToolsMixin  # noqa: E402
@@ -236,19 +237,33 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
     def _menubar(self, app: Gtk.Application) -> Gtk.Widget:
         menu = Gio.Menu()
         for title, entries in MENUS:
-            submenu = Gio.Menu()
-            for label, name, accelerator, _target in entries:
-                submenu.append(label, f"win.{name}")
+            submenu = self._menu_model(entries, app)
+            if title == "View":
+                self._theme_items(submenu)
+            menu.append_submenu(title, submenu)
+        return Gtk.PopoverMenuBar.new_from_model(menu)
+
+    def _menu_model(self, entries, app: Gtk.Application) -> Gio.Menu:
+        """The model of a menu or a submenu: its actions, a Group as a submenu, and None starts a new section."""
+        model = Gio.Menu()
+        section = Gio.Menu()
+        for entry in list(entries) + [None]:  # the last section closes with the sentinel
+            if entry is None:
+                if section.get_n_items():
+                    model.append_section(None, section)
+                section = Gio.Menu()
+            elif isinstance(entry, Group):
+                section.append_submenu(entry.label, self._menu_model(entry.entries, app))
+            else:
+                label, name, accelerator, _target = entry
+                section.append(label, f"win.{name}")
                 if accelerator:
                     app.set_accels_for_action(f"win.{name}", [accelerator])
                 if name == "open-folder":
                     # File > Open Recent follows Open Folder; _refresh_recent_menu fills it
                     self._recent_menu = Gio.Menu()
-                    submenu.insert_submenu(submenu.get_n_items(), "Open Recent", self._recent_menu)
-            if title == "View":
-                self._theme_items(submenu)
-            menu.append_submenu(title, submenu)
-        return Gtk.PopoverMenuBar.new_from_model(menu)
+                    section.insert_submenu(section.get_n_items(), "Open Recent", self._recent_menu)
+        return model
 
     # ------------------------------------------------------------ theme
 
@@ -344,11 +359,10 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         return bar
 
     def _install_actions(self) -> None:
-        for _title, entries in MENUS:
-            for _label, name, _accelerator, target in entries:
-                action = Gio.SimpleAction.new(name, None)
-                action.connect("activate", lambda _a, _p, t=target: self._run_target(t))
-                self.add_action(action)
+        for _path, (_label, name, _accelerator, target) in all_actions():
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", lambda _a, _p, t=target: self._run_target(t))
+            self.add_action(action)
 
     def _install_context_menu(self) -> None:
         """The right-click menu of the editor area: a popover of the window, so it lies over the
@@ -856,11 +870,10 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._apply_todo_colours()
 
     def _apply_todo_colours(self) -> None:
-        """The colours of the TODO words: the project's ogmkdev_todo_color_* settings."""
+        """The styles of the TODO words: the project's ogmkdev_todo_* settings, the standard style and one per keyword."""
         store = SettingsStore(self.folder)
         folder_path = os.path.join(self.folder, "_")
-        self.editors.todo_colours(store.value("ogmkdev_todo_color_text", folder_path),
-                                  store.value("ogmkdev_todo_color_background", folder_path))
+        self.editors.todo_styles(todo_style_rows(lambda key: store.value(key, folder_path)))
 
     def _apply_change_colours(self) -> None:
         """The colours of the change stripes in the gutters: the project's ogmkdev_change_color_* settings."""

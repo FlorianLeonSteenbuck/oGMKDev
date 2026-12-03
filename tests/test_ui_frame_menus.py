@@ -1,12 +1,13 @@
-"""The menu bar and the toolbar of the frame: every entry names a Frame method or a Howl command, the action
-names are unique, the menus offer the items of the former GTK 3 window, and every toolbar icon exists in the
-icon theme of the frame.
+"""The menu bar and the toolbar of the frame: every entry names a Frame method or a Howl command, the action names are
+unique, the menus offer the items of the former GTK 3 window, the Tools menu groups its entries in submenus, and every
+toolbar icon exists in the icon theme of the frame.
 
-The target tests need PyGObject with GTK 4 only; the icon test needs a display and libhowl.so as well.
+The menu table needs no GTK. The target tests need PyGObject with GTK 4; the icon test needs a display and libhowl.so.
 """
 
 import unittest
 
+from ogmkdev.frame.menus import MENUS, Group, all_actions, menu_path
 from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase
 
 try:
@@ -16,7 +17,6 @@ try:
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gdk, Gtk  # noqa: E402
 
-    from ogmkdev.frame.menus import MENUS  # noqa: E402
     from ogmkdev.frame.window import TOOLBAR, Frame  # noqa: E402
 
     MENUS_AVAILABLE = True
@@ -24,17 +24,42 @@ except Exception:  # pragma: no cover - reported as a skip
     MENUS_AVAILABLE = False
 
 
-def _menu_labels(title):
-    for menu_title, entries in MENUS:
-        if menu_title == title:
-            return [label for label, *_rest in entries]
-    raise AssertionError(title)
+def _labels_of(title):
+    """The labels of every action of the menu ``title``, the actions of its submenus included."""
+    return [entry[0] for path, entry in all_actions() if path[0] == title]
+
+
+class MenuTableTests(unittest.TestCase):
+    def test_the_action_names_are_unique(self):
+        names = [entry[1] for _path, entry in all_actions()]
+        self.assertEqual(len(names), len(set(names)), "duplicate action names in the menu bar")
+
+    def test_the_tools_menu_groups_its_entries_in_submenus(self):
+        tools = dict(MENUS)["Tools"]
+        self.assertEqual(["Navigate", "New Component", "Index", "Tests", "Git"],
+                         [entry.label for entry in tools if isinstance(entry, Group)])
+        outside = [entry for entry in tools if entry is not None and not isinstance(entry, Group)]
+        self.assertLessEqual(len(outside), 3, "the Tools menu keeps few entries outside its submenus")
+
+    def test_the_menu_path_names_the_submenus_of_an_action(self):
+        self.assertEqual("Tools > Navigate > Show Structure", menu_path("show-structure"))
+        self.assertEqual("Tools > Git > Show Git Changes", menu_path("show-git"))
+        self.assertEqual("File > Save", menu_path("save"))
+
+    def test_the_menus_offer_the_items_of_the_former_gtk3_window(self):
+        self.assertIn("Save", _labels_of("File"))
+        self.assertIn("Toggle Breakpoint", _labels_of("Run"))
+        self.assertIn("Find...", _labels_of("Edit"))
+        self.assertIn("Local History", _labels_of("Edit"))
+        self.assertIn("Show Git Changes", _labels_of("Tools"))
+        self.assertIn("Run Selected Runner", _labels_of("Tools"))
+        self.assertIn("About", _labels_of("Help"))
 
 
 @unittest.skipUnless(MENUS_AVAILABLE, "needs PyGObject with GTK 4")
 class MenuTargetTests(unittest.TestCase):
     def test_every_menu_and_toolbar_entry_names_a_frame_method_or_a_howl_command(self):
-        targets = [(title, label, target) for title, entries in MENUS for label, _name, _acc, target in entries]
+        targets = [(path[0], label, target) for path, (label, _name, _accelerator, target) in all_actions()]
         targets += [("toolbar", tooltip, target) for item in TOOLBAR if item not in (None, "spacer")
                     for _icon, tooltip, target in [item]]
         for title, label, target in targets:
@@ -42,18 +67,6 @@ class MenuTargetTests(unittest.TestCase):
                 continue
             with self.subTest(menu=title, item=label):
                 self.assertTrue(callable(getattr(Frame, target, None)), f"no Frame method {target!r}")
-
-    def test_the_action_names_are_unique(self):
-        names = [name for _title, entries in MENUS for _label, name, _accelerator, _target in entries]
-        self.assertEqual(len(names), len(set(names)), "duplicate action names in the menu bar")
-
-    def test_the_menus_offer_the_items_of_the_former_gtk3_window(self):
-        self.assertIn("Save", _menu_labels("File"))
-        self.assertIn("Toggle Breakpoint", _menu_labels("Run"))
-        self.assertIn("Find...", _menu_labels("Edit"))
-        self.assertIn("Local History", _menu_labels("Edit"))
-        self.assertIn("Show Git Changes", _menu_labels("Tools"))
-        self.assertIn("About", _menu_labels("Help"))
 
 
 @unittest.skipUnless(GTK_AVAILABLE, SKIP_REASON)

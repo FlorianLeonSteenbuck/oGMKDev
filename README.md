@@ -16,7 +16,7 @@ frame's layout, not a separate window. Details: `howl/OGMKDEV.md`.
 - Tool panels: the tabs of the left and the bottom panel can be dragged to the other panel, reordered, or dragged out of the
   frame into a window of their own; closing that window gives the tab back to the left panel. Editor tabs move between panes. View > Restore Panels puts every tool tab back to its default panel and place, closes the tool windows and returns the dividers to their default positions.
 - Bottom: Console (run output), Watches, Problems (diagnostics of the open file, inspections of the
-  folder), Search (search in files), Tests (unit tests of the project, see Run and test), TODO (TODO words in comments with priorities; in the editor they have a yellow background and bold text; the list follows saves and index builds), Preview (Markdown, BareDown
+  folder), Search (search in files), Tests (unit tests of the project, see Run and test), TODO (TODO words in comments with priorities; in the editor each keyword has its own style, set under Settings > Colors > TODO; the list follows saves and index builds), Preview (Markdown, BareDown
   and image files, see below).
 - Tools: go to definition, find implementations, show type hierarchy, inspect project, refresh and clear
   the index; Search Everywhere and Quick Open.
@@ -43,7 +43,8 @@ grammar or language server. Every language here is implemented in this repositor
 ## The editor
 
 - Menu bar (File, Edit, View, Tools, Settings, Run, Help) and icon toolbar, both generated from the tables
-  `MENUS` (`ogmkdev/frame/menus.py`) and `TOOLBAR` (`ogmkdev/frame/window.py`).
+  `MENUS` (`ogmkdev/frame/menus.py`) and `TOOLBAR` (`ogmkdev/frame/window.py`). The Tools menu groups its entries
+  in submenus: Navigate, New Component, Index, Tests and Git.
 - Left panel: project files (lazy tree), run configurations, hierarchy, structure, history and Git.
   Bottom panel: console, variables and watches, problems, search and TODO.
 - Editors in panes; the status line shows the cursor, the mode, and whether the file is modified.
@@ -53,7 +54,7 @@ grammar or language server. Every language here is implemented in this repositor
 - **Change marks**: since the file was last saved, a stripe in the gutter marks an added line (green by default),
   a changed line (blue) or a removed block (a red triangle); `ogmkdev_change_marks = off` removes them. The colours
   follow `ogmkdev_change_color_added`, `ogmkdev_change_color_modified` and `ogmkdev_change_color_deleted`
-  (`#RRGGBB`). The Changes tab of the bottom panel (Tools > Show Changes) shows the unified diff of the focused file.
+  (`#RRGGBB`). The Changes tab of the bottom panel (Tools > Git > Show Changes) shows the unified diff of the focused file.
 - BareDown (`.bd`) is highlighted by the `baredown` mode of Howl (`howl/bundles/baredown`): the line kinds
   and the inline spans of `ogmkdev/baredown.py`, with the same rules and the theme's colours.
 - Language detection with compound extensions (`page.mustache.html`, `schema.mysql.sql`),
@@ -176,10 +177,10 @@ the types `OgmkdevGdbConfigurationType` (options `PROGRAM`, `ARGUMENTS`, `WORKIN
 - **Thread services** (`ogmkdev/service.py`): background work runs in a thread of its own, as a subclass of the base
   class `Service`. `request` starts a job with plain arguments; the latest request made while a job runs waits for it.
   `cancel` ends the running job without a result, and `shutdown` ends the service when the window closes, so no job
-  starts afterwards. The index build (`ogmkdev/indexbuild.py`) is the first service; Tools > Stop Indexing cancels it.
+  starts afterwards. The index build (`ogmkdev/indexbuild.py`) is the first service; Tools > Index > Stop Indexing cancels it.
   Threads keep the window responsive and make a build cancellable, but they do not speed up the parsing: Python runs
   one thread of Python code at a time.
-- **Type hierarchy** (Project > Show Type Hierarchy, Ctrl+H): supertypes and subtypes, transitive, and
+- **Type hierarchy** (Tools > Navigate > Show Type Hierarchy): supertypes and subtypes, transitive, and
   the dependencies of the class under the cursor. Items navigate to their declaration on activation.
 - **Class diagram**: the Hierarchy tab draws the inheritance levels as columns, the class in the middle, the
   supertypes on the left and the subtypes on the right. An inheritance edge is an orthogonal line that ends in a
@@ -188,7 +189,7 @@ the types `OgmkdevGdbConfigurationType` (options `PROGRAM`, `ARGUMENTS`, `WORKIN
 - **Implementations** (Ctrl+Alt+B): all classes that extend or implement the type under the cursor.
 - **Search in files** (Ctrl+Shift+F): text or regular expression over the project, results in the
   Search panel.
-- **Inspections** (Tools > Inspect Project): diagnostics of every indexed file plus unresolved
+- **Inspections** (Tools > Index > Inspect Project): diagnostics of every indexed file plus unresolved
   supertypes; results in the Problems panel.
 
 ## Projects, run configurations and imports
@@ -198,7 +199,7 @@ the types `OgmkdevGdbConfigurationType` (options `PROGRAM`, `ARGUMENTS`, `WORKIN
   them and the current folder; choosing one opens it.
 - **Attached folders**: File > Add Folder to Workspace adds a folder to the project. The attached folders are kept
   in the project's `.editorconfig` as `ogmkdev_attached_folders`, relative to the project, and the Project Settings
-  dialog (Workspace / Folders) lists, adds and removes them.
+  dialog (Settings > Project Settings..., File Tree > Folders) lists, adds and removes them.
 - **Linked projects** (File > Linked Projects...): a project can be linked to other projects, as JetBrains modules
   are linked through their `.iml` files. The links are kept in the projects file; opening the project brings the
   folders of its links in. A link is not transitive, and it does not change the other project.
@@ -218,11 +219,11 @@ the types `OgmkdevGdbConfigurationType` (options `PROGRAM`, `ARGUMENTS`, `WORKIN
 - **Import JetBrains Project** (File > Import JetBrains Project...): the folder opens as the project. Its shared run
   configurations (`.run` and `.idea/runConfigurations`) are used where they are, nothing is copied. The configurations
   that can run here are reported; the others are listed. Module files, code styles and the workspace are not read.
-- **Index overview** (Tools > Show Index Overview, the Index tab): files, symbols and references per project folder and
+- **Index overview** (Tools > Index > Show Index Overview, the Index tab): files, symbols and references per project folder and
   per folder directly below it, as bars scaled to the largest folder.
 - **Resources** (Tools > Show Resources, the Resources tab): the memory and the threads of the IDE and of the program
   the Run tab started, and the size of the index. The tab refreshes every two seconds while it is shown.
-- The inspection of a project is Tools > Inspect Project; it covers every folder of the project.
+- The inspection of a project is Tools > Index > Inspect Project; it covers every folder of the project.
 - **Background services** (Run tab): a configuration started from the Run tab runs in a process group of its own.
   Run > Stop Process ends the whole group, also a service whose shell has ended (a command with `&`, such as
   `php -S localhost:8000 &`). Closing the frame ends the service too.
@@ -236,7 +237,7 @@ Two scopes use the same keys, and both are EditorConfig files:
 | Scope | File | Applies to |
 |---|---|---|
 | Global (Settings > Preferences) | `$XDG_CONFIG_HOME/ogmkdev/.editorconfig` | every file |
-| Project (Project > Project Settings) | `.editorconfig` in the project root | files below the root |
+| Project (Settings > Project Settings...) | `.editorconfig` in the project root | files below the root |
 
 A `.editorconfig` in a subdirectory still wins for its files. Setting a value to its default removes
 the key, so it is inherited again. Error hinting has its own dialog (Settings > Error Hinting), and
@@ -252,7 +253,7 @@ ogmkdev_diagnostic_php_match = off        # per PHP feature: ogmkdev_diagnostic_
 ogmkdev_dialect = 8.6                     # PHP version of the files
 ```
 
-**Folder rules** (Settings > Custom, `ogmkdev_folder_rules`): `NAME=ROLE` pairs separated by `;`, for example
+**Folder rules** (Settings > File Tree > Rules, `ogmkdev_folder_rules`): `NAME=ROLE` pairs separated by `;`, for example
 `*_api=build; ui_*=assets; tests=none`. NAME is matched against the folder's path and against its name, with `*` and `?`.
 ROLE is `test`, `source`, `build`, `artifacts`, `assets` or `none`. The first matching rule decides the role of a folder
 and beats the default folder names; `none` leaves the folder without a role.
@@ -281,7 +282,7 @@ and beats the default folder names; `none` leaves the folder without a role.
   are listed in the Search panel (classes first, then members with that name).
 - **Go to Implementation** (Ctrl+Alt+B): the classes that extend or implement the type under the cursor.
   One implementation jumps; several are listed.
-- **Inspections** (Tools > Inspect Project) report, besides diagnostics: unused imports (warning),
+- **Inspections** (Tools > Index > Inspect Project) report, besides diagnostics: unused imports (warning),
   imports that the project does not define (hint), and concrete classes that do not implement a method of
   an interface or abstract class they inherit (error).
 - **Organise Imports** (Edit > Organize Imports, Ctrl+Alt+O): sorts the top-level PHP `use` statements,
@@ -294,11 +295,11 @@ and beats the default folder names; `none` leaves the folder without a role.
   settings while you type; **Quick Open** (File > Quick Open..., Ctrl+P) lists only files. Up and Down move
   through the list, Enter opens the entry: a file opens, a symbol is navigated to, an action runs, a setting
   opens its group in the settings dialog.
-- **Structure** (left panel, Tools > Show Structure, Ctrl+Alt+S): the elements of an XML, SVG or HTML file as a
+- **Structure** (left panel, Tools > Navigate > Show Structure, Ctrl+Alt+S): the elements of an XML, SVG or HTML file as a
   tree (tag, id, class), and the outline of a JavaScript or TypeScript file: its classes with their methods,
   accessors and fields, its functions and variables, and in TypeScript its interfaces, type aliases, enums and
   namespaces. A row opens its line. A script is read when the tab is shown, and again after each save.
-- **Preview** (bottom panel, Tools > Show Preview, Ctrl+Alt+P): the saved text of the focused file, drawn as it
+- **Preview** (bottom panel, Tools > Navigate > Show Preview, Ctrl+Alt+P): the saved text of the focused file, drawn as it
   reads: a Markdown (`.md`) or BareDown (`.bd`) file with headings, bold, italic, code, lists, quotes, code blocks,
   rules and links; a Markdown image is placed in the text. An image file (PNG, JPEG, GIF, BMP, WebP, TIFF, ICO)
   opened from the project tree is shown as the picture, not in the editor. The page follows its file when it is
@@ -313,7 +314,7 @@ and beats the default folder names; `none` leaves the folder without a role.
 
 - **Workspace** (JetBrains-style): source folders (`ogmkdev_source_roots`), test folders
   (`ogmkdev_test_roots`, shown in a different color) and ignored folders (`ogmkdev_exclude`, hidden from
-  the tree and not indexed or searched). Project > Add Folder to Workspace adds further project folders;
+  the tree and not indexed or searched). File > Add Folder to Workspace adds further project folders;
   each one is a top-level node in the Files tree.
 - **Keymap**: every action can be rebound with `ogmkdev_key_<action> = <accelerator>` in the global or the
   project EditorConfig; `none` removes the shortcut. Example: `ogmkdev_key_save_current = <Primary>s`.
@@ -321,7 +322,7 @@ and beats the default folder names; `none` leaves the folder without a role.
 - **Syntax colours** are switched off with `ogmkdev_syntax_highlight = off`; the text keeps its mode, only its
   colours go. Both settings apply to the focused file and again when the settings are saved.
 - **Problem underlines** can be switched off in EditorConfig (global or project): `ogmkdev_diagnostic_marks = off`.
-- **Git** (Git tab in the left panel, Project > Show Git Changes, Ctrl+Alt+G): lists new, modified and
+- **Git** (Git tab in the left panel, Tools > Git > Show Git Changes, Ctrl+Alt+G): lists new, modified and
   deleted files of the workspace folders with their staged state. Stage and Unstage work on the selected
   rows, Diff shows the staged and unstaged changes (new files as a new-file patch), Commit... commits the
   staged files after asking for a message. The rows are coloured by the change: new and added files green,
@@ -355,7 +356,7 @@ the native part alone. The toolchain is not in the repository (see `native/READM
 - **Autosave**: off by default. `--autosave` starts with it on, `--no-autosave` starts with it off; the
   setting `ogmkdev_autosave = on` makes it the default. Autosaves are kept in the local history too.
 - **Index at startup**: `--clear-index` removes the index cache before the project is indexed;
-  Project > Clear Index and Rebuild does the same while the editor runs.
+  Tools > Index > Clear Index and Rebuild does the same while the editor runs.
 
 ## Templates
 
@@ -414,13 +415,14 @@ xvfb-run -a /usr/bin/python3.12 -m unittest discover -s tests -t .    # includes
 /usr/bin/python3.12 -m ogmkdev --folder path/to/project [FILE ...]      # start the editor
 ```
 
-**Unit tests** (Tools > Run Tests, Tools > Stop Tests, the Tests tab): the runners the project folder has run as a service in
-a thread of their own, one after another. PHPUnit (`phpunit.xml` or `vendor/bin/phpunit`), CasperJS (JS files that use
+**Unit tests** (Tools > Tests, the Tests tab): every runner the project folder has is a row of the tab, and each runner
+runs as a service in a thread of its own. Run all starts the runners side by side, Run selected runs only the selected
+runner, and Stop selected or Stop all ends a run. PHPUnit (`phpunit.xml` or `vendor/bin/phpunit`), CasperJS (JS files that use
 `casper.test.begin`), PhantomJS (scripts that use `phantom.exit` or `require('webpage')`, one run per script), Python
 (pytest when it is configured, otherwise the `test*.py` files through `ogmkdev/junit_unittest.py`), Node (`node --test`
 for `*.test.js` and `*.spec.js` files), Go (`go test -json` for `go.mod` projects), Rust (`cargo test` for `Cargo.toml`
 projects) and Java (Maven or Gradle, reading their JUnit reports). A runner whose command is not installed is listed with
-the reason. Stop ends the process group of the running test; a double click on a test opens its file at its line.
+the reason. Stopping a runner ends its process group; a double click on a test opens its file at its line.
 
 System packages: `python3-gi`, `python3-gi-cairo` (`python3-gobject-cairo` on openSUSE),
 `gir1.2-gtk-4.0`, and an icon theme with the standard action icons (Humanity or Adwaita). The integration tests use `gdb`, `gcc`, and

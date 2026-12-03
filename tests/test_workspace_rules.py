@@ -1,4 +1,4 @@
-"""Folder rules of the workspace (ogmkdev_folder_rules, the Custom settings): a rule names a folder by a pattern and gives it
+"""Folder rules of the workspace (ogmkdev_folder_rules, the File Tree > Rules settings): a rule names a folder by a pattern and gives it
 a role. The first rule that matches wins and beats the default names; none keeps a folder without a role."""
 
 import os

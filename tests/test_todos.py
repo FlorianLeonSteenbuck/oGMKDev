@@ -16,7 +16,12 @@ class TodoMarksTest(unittest.TestCase):
     def test_a_keyword_in_a_comment_is_marked_with_its_columns_and_message(self):
         text = "x = 1\n# TODO: split this\ny = 2  # FIXME: later\n"
         marks = todos.todo_marks("sample.py", text, self.keywords())
-        self.assertEqual([(2, 3, 7, "todo", "TODO: split this"), (3, 10, 15, "todo", "FIXME: later")], marks)
+        self.assertEqual([(2, 3, 7, "todo-todo", "TODO: split this"), (3, 10, 15, "todo-fixme", "FIXME: later")], marks)
+
+    def test_a_keyword_with_a_style_of_its_own_has_its_kind_and_the_others_the_standard_one(self):
+        self.assertEqual("todo-fixme", todos.mark_kind("FIXME"))
+        self.assertEqual("todo-note", todos.mark_kind("NOTE"))
+        self.assertEqual("todo", todos.mark_kind("BUG"))
 
     def test_a_keyword_in_a_string_is_not_marked(self):
         text = "label = 'TODO: not a comment'\n"

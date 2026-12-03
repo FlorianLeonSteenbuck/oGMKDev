@@ -15,6 +15,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from . import languages
 
 DEFAULT_KEYWORDS = "FIXME:1,XXX:2,HACK:2,TODO:3,NOTE:5"
+# the keywords with a style of their own (Settings: Colors / TODO / <keyword>); the other keywords have the standard style
+STYLED_KEYWORDS = ("FIXME", "XXX", "HACK", "TODO", "NOTE")
+STANDARD_KIND = "todo"
 
 # (line comment markers, block comment (start, end)) per language
 _C_LIKE = (("//",), ("/*", "*/"))
@@ -124,15 +127,22 @@ def todos_in_file(path: str, keywords: Sequence[Tuple[str, int]]) -> List[Todo]:
     return todos_in_text(path, text, keywords)
 
 
+def mark_kind(keyword: str) -> str:
+    """The kind of the TODO words of a keyword: it names their highlight in Howl, todo-fixme for FIXME and so on for the
+    keywords with a style of their own; the standard kind (todo) for the others."""
+    return f"todo-{keyword.lower()}" if keyword in STYLED_KEYWORDS else STANDARD_KIND
+
+
 def todo_marks(path: str, text: str, keywords: Sequence[Tuple[str, int]]) -> List[Tuple[int, int, int, str, str]]:
-    """The TODO words of a file as editor hints: (line, start, end, "todo", message) with columns 1-based and end
-    exclusive. The span is the keyword's first occurrence in its line; the message is the comment from the keyword."""
+    """The TODO words of a file as editor hints: (line, start, end, kind, message) with columns 1-based and end
+    exclusive, the kind as mark_kind gives it. The span is the keyword's first occurrence in its line; the message is the
+    comment from the keyword."""
     lines = text.split("\n")
     marks: List[Tuple[int, int, int, str, str]] = []
     for todo in todos_in_text(path, text, keywords):
         column = lines[todo.line - 1].find(todo.keyword)
         if column >= 0:
-            marks.append((todo.line, column + 1, column + 1 + len(todo.keyword), "todo", todo.text))
+            marks.append((todo.line, column + 1, column + 1 + len(todo.keyword), mark_kind(todo.keyword), todo.text))
     return marks
 
 

@@ -21,11 +21,12 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from . import editorconfig
 from .languages import LANGUAGES
 from .outcome import Failure, failed
+from .todos import STYLED_KEYWORDS, mark_kind
 from .othersettings import (BooleanCheckboxProvider, ColorPickerProvider, NumberInputProvider, PairsProvider,
                             Pairs, PreStoredSettings, SettingProvider, SettingsTyp, StringLineProvider)
 
@@ -53,6 +54,46 @@ class Setting:
         return tuple(part.strip() for part in self.group.split(CATEGORY_SEPARATOR) if part.strip())
 
 
+# The TODO styles: the standard one (of the keywords without a style of their own) and one for each keyword of
+# todos.STYLED_KEYWORDS. A style has a text colour, a background colour and the flags bold, italic, underline and
+# strikethrough, in this order.
+TODO_STYLE_DEFAULTS: Dict[str, Tuple[str, str, bool, bool, bool, bool]] = {
+    "": ("#1E1B26", "#F7D774", True, False, False, False),
+    "FIXME": ("#FFFFFF", "#CF222E", True, False, False, False),
+    "XXX": ("#1E1B26", "#FB8500", True, False, False, False),
+    "HACK": ("#FFFFFF", "#8250DF", True, False, False, False),
+    "TODO": ("#1E1B26", "#F7D774", True, False, False, False),
+    "NOTE": ("#1E1B26", "#A5D6FF", False, True, False, False),
+}
+
+
+def todo_style_prefix(keyword: str) -> str:
+    """The key of a TODO style setting starts with this: ogmkdev_todo_ for the standard style, ogmkdev_todo_fixme_ for
+    FIXME."""
+    return f"ogmkdev_todo_{keyword.lower()}_" if keyword else "ogmkdev_todo_"
+
+
+def _flag(value: bool) -> str:
+    return "true" if value else "false"
+
+
+def _todo_style_settings(keyword: str) -> Tuple[Setting, ...]:
+    prefix = todo_style_prefix(keyword)
+    group = f"Colors / TODO / {keyword or 'Other keywords'}"
+    text, background, bold, italic, underline, strike = TODO_STYLE_DEFAULTS[keyword]
+    return (
+        Setting(prefix + "color_text", "Text colour", group, "color", text),
+        Setting(prefix + "color_background", "Background colour", group, "color", background),
+        Setting(prefix + "bold", "Bold", group, "bool", _flag(bold)),
+        Setting(prefix + "italic", "Italic", group, "bool", _flag(italic)),
+        Setting(prefix + "underline", "Underline", group, "bool", _flag(underline)),
+        Setting(prefix + "strike_through", "Strikethrough", group, "bool", _flag(strike)),
+    )
+
+
+_TODO_STYLE_SETTINGS: Tuple[Setting, ...] = tuple(
+    setting for keyword in ("",) + STYLED_KEYWORDS for setting in _todo_style_settings(keyword))
+
 SCHEMA: Tuple[Setting, ...] = (
     Setting("indent_style", "Indent style", "Editor / Indentation", "choice", "space", ("space", "tab")),
     Setting("indent_size", "Indent size", "Editor / Indentation", "int", "4"),
@@ -72,29 +113,28 @@ SCHEMA: Tuple[Setting, ...] = (
     Setting("ogmkdev_change_color_added", "Colour of added lines", "Colors / Changes", "color", "#3FB950"),
     Setting("ogmkdev_change_color_modified", "Colour of modified lines", "Colors / Changes", "color", "#58A6FF"),
     Setting("ogmkdev_change_color_deleted", "Colour of deleted lines", "Colors / Changes", "color", "#F85149"),
-    Setting("ogmkdev_todo_color_text", "Text colour of TODO words", "Colors / TODO", "color", "#1E1B26"),
-    Setting("ogmkdev_todo_color_background", "Background colour of TODO words", "Colors / TODO", "color", "#F7D774"),
-    Setting("ogmkdev_git_colors", "Git status colours in the tree and the Git panel", "Colors / Git", "choice", "on",
-            ("on", "off")),
+    *_TODO_STYLE_SETTINGS,
     Setting("ogmkdev_dialect", "PHP version", "Languages / PHP", "choice", "8.6", PHP_VERSIONS, section="*.php"),
     Setting("ogmkdev_markup_inspection", "XML and HTML inspection: structure, selectors, id and file references "
             "(never in PHP files)", "Languages / Markup", "choice", "on", ("on", "off")),
     Setting("ogmkdev_source_roots", "Source folders (comma separated; empty: src, source, app, lib, include)",
-            "Workspace / Folders", "text", ""),
-    Setting("ogmkdev_test_roots", "Test folders (comma separated)", "Workspace / Folders", "text", "tests,test,spec"),
-    Setting("ogmkdev_build_roots", "Build folders (coloured as build)", "Workspace / Folders", "text",
+            "File Tree / Folders", "text", ""),
+    Setting("ogmkdev_test_roots", "Test folders (comma separated)", "File Tree / Folders", "text", "tests,test,spec"),
+    Setting("ogmkdev_build_roots", "Build folders (coloured as build)", "File Tree / Folders", "text",
             "build,dist,out,target,bin,obj"),
-    Setting("ogmkdev_artifact_roots", "Artifact folders (coloured as artifacts)", "Workspace / Folders", "text",
+    Setting("ogmkdev_artifact_roots", "Artifact folders (coloured as artifacts)", "File Tree / Folders", "text",
             "artifacts,coverage,reports,logs"),
-    Setting("ogmkdev_asset_roots", "Asset folders (coloured as assets)", "Workspace / Folders", "text",
+    Setting("ogmkdev_asset_roots", "Asset folders (coloured as assets)", "File Tree / Folders", "text",
             "assets,static,public,resources,images,fonts"),
     Setting("ogmkdev_folder_rules", "Folder rules, the first match wins: NAME=ROLE pairs separated by ';' (ROLE: test, "
             "source, build, artifacts, assets or none; NAME may use * and ?, e.g. *_api=build; ui_*=assets; tests=none)",
-            "Custom", "text", ""),
+            "File Tree / Rules", "text", ""),
     Setting(ATTACHED_KEY, "Attached folders, relative to the project (File > Add Folder adds one)",
-            "Workspace / Folders", "folders", "", scopes=("project",)),
-    Setting("ogmkdev_exclude", "Ignored folders (not in the tree, not indexed, not searched)", "Workspace / Ignored",
+            "File Tree / Folders", "folders", "", scopes=("project",)),
+    Setting("ogmkdev_exclude", "Ignored folders (not in the tree, not indexed, not searched)", "File Tree / Ignored",
             "text", ".git,node_modules,__pycache__,vendor,.idea,*.iml"),
+    Setting("ogmkdev_git_colors", "Git status colours in the tree and the Git panel", "File Tree / Git", "choice", "on",
+            ("on", "off")),
     Setting("ogmkdev_diagnostics", "Error hinting", "Diagnostics / Problems", "choice", "on", ("on", "off")),
     Setting("ogmkdev_diagnostic_marks", "Underline problems in the editor (message as tooltip)",
             "Diagnostics / Problems", "choice", "on", ("on", "off")),
@@ -406,3 +446,17 @@ def model_text(model: PreStoredSettings, setting: Setting) -> str:
 def model_values(model: PreStoredSettings, schema: Sequence[Setting] = SCHEMA) -> Dict[str, str]:
     """The text of every setting of the model, keyed by setting key (what the store writes)."""
     return {setting.key: model_text(model, setting) for setting in schema}
+
+
+def todo_style_rows(value: Callable[[str], str]) -> List[Tuple[str, str, str, bool, bool, bool, bool]]:
+    """The TODO styles for Howl, one row for each kind (todos.mark_kind): (kind, text colour, background colour, bold,
+    italic, underline, strikethrough), the values typed as their settings type them. ``value`` gives the text of a
+    setting key, as the project's settings hold it."""
+    rows = []
+    for keyword in ("",) + STYLED_KEYWORDS:
+        prefix = todo_style_prefix(keyword)
+        typed = {name: typed_value(SETTINGS_BY_KEY[prefix + name], value(prefix + name))
+                 for name in ("color_text", "color_background", "bold", "italic", "underline", "strike_through")}
+        rows.append((mark_kind(keyword), typed["color_text"], typed["color_background"], typed["bold"],
+                     typed["italic"], typed["underline"], typed["strike_through"]))
+    return rows

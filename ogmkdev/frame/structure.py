@@ -24,10 +24,11 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from .. import languages, markup, outline, selectors  # noqa: E402
 from ..diagnostics import JAVASCRIPT_LANGUAGES  # noqa: E402
+from .menus import menu_path  # noqa: E402
 from .panels import _scrolled  # noqa: E402
 
 MARKUP_LANGUAGES = markup.MARKUP_LANGUAGES
-STRUCTURE_HINT = "Open an XML, SVG, HTML, JavaScript or TypeScript file (Tools > Show Structure)."
+STRUCTURE_HINT = f"Open an XML, SVG, HTML, JavaScript or TypeScript file ({menu_path('show-structure')})."
 XML_MENU_SLOTS = 24  # the menu entries are actions xml-copy-0 .. xml-copy-23
 
 

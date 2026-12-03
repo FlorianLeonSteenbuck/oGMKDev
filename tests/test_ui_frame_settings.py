@@ -102,7 +102,7 @@ class SettingsDialogTests(unittest.TestCase):
     def test_an_attached_folder_is_listed_removed_and_saved_to_the_project_settings(self):
         os.makedirs(os.path.join(self._directory.name, "lib"))
         self.store.apply("project", {ATTACHED_KEY: "../lib"})
-        dialog = self.open_dialog(scope="project", select="Workspace / Folders")
+        dialog = self.open_dialog(scope="project", select="File Tree / Folders")
         rows_box = dialog._rows[ATTACHED_KEY][1].get_first_child()
         line = rows_box.get_first_child()
         self.assertEqual(line.get_first_child().get_label(), "../lib")
@@ -113,7 +113,7 @@ class SettingsDialogTests(unittest.TestCase):
         self.assertEqual(self.saved[-1][ATTACHED_KEY], "")
 
     def test_the_attached_folders_are_not_edited_in_the_global_preferences(self):
-        dialog = self.open_dialog(scope="global", select="Workspace / Folders")
+        dialog = self.open_dialog(scope="global", select="File Tree / Folders")
         self.assertNotIn(ATTACHED_KEY, dialog.shown_keys())
 
     def test_a_colour_is_chosen_with_the_picker_and_kept_in_capitals(self):

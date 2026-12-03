@@ -229,24 +229,40 @@ class RunTest(unittest.TestCase):
 
 
 class ServiceTest(unittest.TestCase):
-    def test_the_service_hands_each_run_over_and_then_all_of_them(self):
-        handed, done = [], []
-        service = testing.TestService(lambda results, error: done.append((results, error)),
-                                      on_result=lambda result: handed.append(result.runner.name))
-        runners = [testing.Runner("one", ".", [PYTHON, "-c", "pass"], "exit"),
-                   testing.Runner("two", ".", [PYTHON, "-c", "import sys; sys.exit(2)"], "exit")]
-        service.request(runners)
+    def test_a_runner_service_hands_its_run_over(self):
+        done = []
+        service = testing.RunnerService(lambda result, error: done.append((result, error)))
+        service.request(testing.Runner("one", ".", [PYTHON, "-c", "import sys; sys.exit(2)"], "exit"))
         self.assertTrue(wait_for(lambda: done))
-        self.assertEqual(["one", "two"], handed)
-        results, error = done[0]
+        result, error = done[0]
         self.assertIsNone(error)
-        self.assertEqual({"pass": 1, "fail": 1, "error": 0, "skip": 0}, testing.counts(results))
+        self.assertEqual("one", result.runner.name)
+        self.assertEqual({"pass": 0, "fail": 1, "error": 0, "skip": 0}, testing.counts([result]))
         service.shutdown()
+
+    def test_runners_run_side_by_side_and_each_is_started_and_stopped_alone(self):
+        finished = []
+        services = testing.RunnerServices(lambda runner, result, error: finished.append((runner.name, error)))
+        long = testing.Runner("long", ".", [PYTHON, "-c", "import time; time.sleep(60)"], "exit")
+        quick = testing.Runner("quick", ".", [PYTHON, "-c", "pass"], "exit")
+        self.assertTrue(services.spawn(long))
+        self.assertTrue(services.spawn(quick))  # it does not wait for the long run
+        self.assertTrue(wait_for(lambda: finished == [("quick", None)]))
+        self.assertTrue(services.busy(long))
+        self.assertEqual(1, services.running())
+        self.assertFalse(services.spawn(long))  # it runs already
+        services.cancel(long)
+        self.assertTrue(wait_for(lambda: not services.busy(long), timeout=10))
+        self.assertEqual([("quick", None)], finished)  # the cancelled run publishes nothing
+        self.assertTrue(services.spawn(quick))  # a runner that has finished starts again
+        self.assertTrue(wait_for(lambda: len(finished) == 2))
+        services.shutdown()
+        self.assertFalse(services.spawn(quick))  # no run starts after the shutdown
 
     def test_a_cancelled_run_publishes_nothing(self):
         done = []
-        service = testing.TestService(lambda results, error: done.append((results, error)))
-        service.request([testing.Runner("long", ".", [PYTHON, "-c", "import time; time.sleep(60)"], "exit")])
+        service = testing.RunnerService(lambda result, error: done.append((result, error)))
+        service.request(testing.Runner("long", ".", [PYTHON, "-c", "import time; time.sleep(60)"], "exit"))
         self.assertTrue(wait_for(lambda: service.busy))
         time.sleep(0.2)
         service.cancel()

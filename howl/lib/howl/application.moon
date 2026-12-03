@@ -213,19 +213,23 @@ class Application extends PropertyObject
       line_width: 1
       line_type: 'solid'
 
-    -- TODO words in comments: a background and a text colour with bold text; the message is the tooltip. The colours
-    -- come from the ogmkdev_todo_color_* settings (src/embed.c howl_todo_colours)
-    todo_highlight = (text, background) ->
-      highlight.define 'todo',
+    -- the styles of the TODO words: one highlight per kind, the standard one (todo) and one for each keyword with a style
+    -- of its own (todo-fixme and so on, see todos.mark_kind). The frame sends them (HOWL_EMBED_TODO_STYLES): a background
+    -- and a text colour, and bold, italic, underline or strikethrough text; the message is the tooltip
+    todo_style = (kind, text, background, bold, italic, underline, strike) ->
+      highlight.define kind,
         type: highlight.RECTANGLE
         background: background
         foreground: background
         text_color: text
         height: 'text'
-        bold: true
+        bold: bold
+        italic: italic
+        underline: underline
+        strike_through: strike
         line_width: 1
         line_type: 'solid'
-    todo_highlight '#1E1B26', '#F7D774'
+    todo_style 'todo', '#1E1B26', '#F7D774', true, false, false, false
 
     _G.HOWL_EMBED_INSPECT = (path, rows) ->
       buffer = @_buffer_for_file File(path)
@@ -244,13 +248,14 @@ class Application extends PropertyObject
       inspection_api.publish buffer, 'ogmkdev', items
 
     -- the TODO words of a file: a source of their own, so the error hints stay as the frame sent them (src/embed.c,
-    -- howl_todos). Rows as for HOWL_EMBED_INSPECT; the type is todo, the highlight defined above
+    -- howl_todos). Rows as for HOWL_EMBED_INSPECT; the type is the kind of the word (todo, todo-fixme...), the name of
+    -- its highlight among the styles (HOWL_EMBED_TODO_STYLES)
     _G.HOWL_EMBED_TODOS = (path, rows) ->
       buffer = @_buffer_for_file File(path)
       return unless buffer
       items = {}
       for row in rows\gmatch '[^\n]+'
-        line_nr, start_col, end_col, kind, message = row\match '^(%d+)\t(%d+)\t(%d+)\t(%a+)\t(.*)$'
+        line_nr, start_col, end_col, kind, message = row\match '^(%d+)\t(%d+)\t(%d+)\t([%w_%-]+)\t(.*)$'
         if line_nr
           items[#items + 1] = {
             line: tonumber(line_nr)
@@ -340,11 +345,13 @@ class Application extends PropertyObject
           gutter\set_change_colour kind, {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255} if r
         gutter\refresh!
 
-    -- the colours of the TODO words as #RRGGBB for the text and the background (src/embed.c howl_todo_colours)
-    _G.HOWL_EMBED_TODO_COLOURS = (text, background) ->
-      tr, tg, tb = text\match '^#(%x%x)(%x%x)(%x%x)$'
-      return unless tr
-      todo_highlight text, background
+    -- the styles of the TODO words (src/embed.c howl_todo_styles): a row is "kind<TAB>#text<TAB>#background<TAB>bold
+    -- <TAB>italic<TAB>underline<TAB>strikethrough", the flags 1 or 0. The editors show them at once
+    _G.HOWL_EMBED_TODO_STYLES = (rows) ->
+      for row in rows\gmatch '[^\n]+'
+        kind, text, background, bold, italic, underline, strike = row\match '^([^\t]+)\t(#%x%x%x%x%x%x)\t(#%x%x%x%x%x%x)\t([01])\t([01])\t([01])\t([01])$'
+        if kind
+          todo_style kind, text, background, bold == '1', italic == '1', underline == '1', strike == '1'
       for ed in *@editors
         ed.view\refresh_display! if ed.view
 

@@ -85,7 +85,7 @@ class SearchTests(FrameTestCase):
     def test_search_everywhere_finds_actions_and_runs_them(self):
         frame = self.frame()
         best = search.rank(frame._search_candidates(), "show git", ("action",))[0]
-        self.assertEqual(best.label, "Tools: Show Git Changes")
+        self.assertEqual(best.label, "Tools > Git > Show Git Changes")
         frame.activate_candidate(best)
         self.assertEqual(frame.left.get_current_page(), frame.left.page_num(frame.git_box))
 
