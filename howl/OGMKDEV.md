@@ -60,6 +60,21 @@ Howl window: one editor view per instance, started with the files on the command
   separated by `;`, e.g. `console.log=#ffb86c;DEPRECATED=#ff5555`. Every occurrence of the text is
   highlighted in every buffer; changes are picked up within a second. The text is matched literally, not as a regex.
 
+## Multiple carets (lib/howl/ui/editor.moon)
+
+- The editor's cursor and selection are the primary caret; the other carets live in the view (`@view\extra_carets!`).
+  `_all_carets` lists all of them in text order, and a selection counts by its end (`selection.end_pos`), so a selected
+  range (Select All, a mouse selection) splits and extends from where it ends.
+- With extra carets the keys go through `_multi_key_press` (Backspace, Delete, Return, Tab, the arrows, Home, End, Escape)
+  and typed text (the input method commit) is inserted at every caret; one undo takes back one edit at all carets.
+  The commands `editor-delete-back` and `editor-delete-forward` act at every caret too.
+- Commands: `editor-select-next-occurrence`, `editor-select-all-occurrences`, `editor-add-caret-above`,
+  `editor-add-caret-below`, `editor-split-selection-into-lines`, `editor-toggle-column-mode` (keys: Ctrl+Alt+J,
+  Ctrl+Shift+Alt+J, Ctrl+Alt+Up, Ctrl+Alt+Down, Shift+Alt+I). Select All does not move the cursor (the scroll position
+  stays), which is why the commands read the selection and not the cursor.
+- `HOWL_EMBED_STATUS` (`lib/howl/application.moon`) answers a tab-separated line for the frame: path, `line:column`, mode,
+  state, number of carets, and `column` while column mode is on. The frame shows the last two in its status line.
+
 ## Howl as a library (libhowl.so)
 
 `src/embed.c` builds Howl into `libhowl.so`. A GTK 4 program loads it and gives it a container

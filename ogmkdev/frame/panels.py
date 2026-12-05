@@ -17,7 +17,6 @@ from .. import todos  # noqa: E402
 from ..history import file_patch  # noqa: E402
 from ..settings import SettingsStore  # noqa: E402
 from ..workspace import workspace_files  # noqa: E402
-from .menus import all_actions  # noqa: E402
 
 
 # The colours of the changes in the Git panel: new (added), modified and deleted files (fixed, like the
@@ -266,8 +265,9 @@ class PanelsMixin:
             where = f"{symbol.kind} in {os.path.basename(symbol.file)}:{symbol.line}"
             candidates.append(search.Candidate("symbol", symbol.name, where,
                                                ("symbol", symbol.file, symbol.line, symbol.column)))
-        for path, (label, _name, accelerator, method) in all_actions():
-            candidates.append(search.Candidate("action", " > ".join((*path, label)), accelerator, ("action", method)))
+        for path, item in self.manage.menus.walk():  # the menus as they are now, an extension's entries included
+            candidates.append(search.Candidate("action", " > ".join((*path, item.label)), item.accelerator,
+                                               ("action", item.target)))
         for setting in settings_module.SCHEMA:
             candidates.append(search.Candidate("setting", setting.label, f"{setting.group}: {setting.key}",
                                                ("setting", setting.group)))

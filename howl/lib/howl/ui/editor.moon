@@ -544,6 +544,12 @@ class Editor extends PropertyObject
       @view\delete_back!
 
   delete_forward: =>
+    -- the command does what the Delete key does: at every caret
+    if @view\has_extra_carets!
+      @view\delete_at_carets false
+      @_unfold_for_edit!
+      return
+
     if @selection.empty
       unless @cursor.at_end_of_file
         @buffer\delete @cursor.pos, @cursor.pos
@@ -1231,10 +1237,12 @@ class Editor extends PropertyObject
 
   -- Several carets: the cursor (the primary caret, listed last) and the extra carets of the view. A
   -- caret is a {pos, anchor} pair of byte positions, equal for a plain caret.
+  -- The primary caret ends where its selection ends: Select All sets the selection and leaves the cursor where it was,
+  -- and the commands for several carets must see the whole selection then, not an empty caret at the cursor.
   _all_carets: =>
     carets = [{pos: c.pos, anchor: c.anchor} for c in *@view\extra_carets!]
     selection = @view.selection
-    pos = @view.cursor.pos
+    pos = if selection.is_empty then @view.cursor.pos else selection.end_pos
     carets[#carets + 1] = {:pos, anchor: (selection.is_empty and pos) or selection.anchor, primary: true}
     carets
 

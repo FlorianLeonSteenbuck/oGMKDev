@@ -173,8 +173,9 @@ class TestsMixin:
             selected = self.tests_view.get_selection().iter_is_selected(iterator)
             self.tests_store.remove(iterator)
         summary, failed = _summary(target, running, stopped, error)
+        # the colour column always holds a colour GTK can parse (an empty one is a warning); the flag says whether it is used
         row = self.tests_store.insert(None, position, [runner.name, summary, "", runner.folder, 0,
-                                                       STATUS_COLOURS[testing.FAIL] if failed else "", failed, target])
+                                                       STATUS_COLOURS[testing.FAIL], failed, target])
         for case in target.cases if isinstance(target, testing.RunResult) else ():
             where = (f"{case.file}:{case.line}" if case.line else case.file) if case.file else ""
             self.tests_store.append(row, [case.name, STATUS_WORDS[case.status], f"{case.seconds:.3f}", where,

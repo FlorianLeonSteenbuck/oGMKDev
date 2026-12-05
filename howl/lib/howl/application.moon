@@ -510,7 +510,9 @@ class Application extends PropertyObject
       path = buffer.file and buffer.file.path or buffer.title
       mode_name = buffer.mode and buffer.mode.name or ''
       state = buffer.modified and 'modified' or 'saved'
-      "#{path}\t#{editor.cursor.line}:#{editor.cursor.column}\t#{mode_name}\t#{state}"
+      carets = 1 + #editor.view\extra_carets!  -- the cursor and the extra carets
+      column = editor.column_mode and 'column' or ''
+      "#{path}\t#{editor.cursor.line}:#{editor.cursor.column}\t#{mode_name}\t#{state}\t#{carets}\t#{column}"
     @window
 
   -- one more window with its own editor, its content moved into `container`

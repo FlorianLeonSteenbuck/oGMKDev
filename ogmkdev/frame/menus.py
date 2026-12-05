@@ -1,9 +1,18 @@
-"""The menu bar of the frame. Each entry is (label, action name, accelerator, target): a target is the name of a Window
-method, or "howl:<command>" for a Howl command in the focused editor. A Group is a submenu of its own with entries of its
-own; None between entries starts a new section, which the menu draws apart with a separator.
+"""The default menus of the frame, as tables, and how they fill the menu kit (``ogmkdev.kit.menus``).
+
+Each entry is (label, action name, accelerator, target): a target is the name of a Frame method, or "howl:<command>" for a
+Howl command in the focused editor. A Group is a submenu of its own with entries of its own; None between entries starts a new
+section, which the menu draws apart with a separator.
+
+The tables are only the first content of the menu kit: ``fill_menu_bar`` and ``fill_contexts`` put them into the ``MenuBar`` and the
+``Contexts`` of the application (``Manage.menus`` and ``Manage.contexts``), and the frame builds its GTK menus from those, so an
+entry added there later (``manage.menus.extend("Tools/Navigate", ...)``, then ``frame.rebuild_menus()``) is a menu entry like the
+ones below, with an action of its own, an accelerator and a place in Search Everywhere.
 """
 
 from typing import Iterator, NamedTuple, Tuple
+
+from ..kit.menus import Contexts, Menu, MenuBar
 
 
 class Group(NamedTuple):
@@ -34,11 +43,25 @@ MENUS = (
     ("Edit", (
         ("Undo", "undo", "", "howl:editor-undo"),
         ("Redo", "redo", "", "howl:editor-redo"),
+        None,
+        Group("Multiple Cursors", (
+            ("Select Next Occurrence", "select-next-occurrence", "<Control><Alt>j", "howl:editor-select-next-occurrence"),
+            ("Select All Occurrences", "select-all-occurrences", "<Control><Shift><Alt>j",
+             "howl:editor-select-all-occurrences"),
+            ("Add Caret Above", "add-caret-above", "<Control><Alt>Up", "howl:editor-add-caret-above"),
+            ("Add Caret Below", "add-caret-below", "<Control><Alt>Down", "howl:editor-add-caret-below"),
+            ("Split Selection into Lines", "split-selection-into-lines", "<Shift><Alt>i",
+             "howl:editor-split-selection-into-lines"),
+            ("Column Selection Mode", "toggle-column-mode", "", "howl:editor-toggle-column-mode"),
+        )),
+        None,
         ("Find Usages...", "find-usages", "<Shift>F12", "find_usages"),
         ("Fold or Unfold Block", "toggle-fold", "<Control>period", "howl:fold-toggle"),
         ("Search Everywhere...", "search-everywhere", "<Control><Shift>a", "search_everywhere"),
+        None,
         ("Generate Doc Comment", "generate-doc", "<Control><Alt>d", "generate_doc_comment"),
         ("Organize Imports", "organize-imports", "<Control><Alt>o", "organize_imports"),
+        None,
         ("Local History", "local-history", "", "show_local_history"),
         ("Extract Patch Set...", "extract-patch-set", "", "extract_patch_set"),
         ("Export History as Patch...", "export-history-patch", "", "export_history_patch"),
@@ -157,3 +180,33 @@ def menu_path(name: str) -> str:
         if action == name:
             return " > ".join((*path, label))
     raise KeyError(name)
+
+
+def _fill(menu: Menu, entries) -> None:
+    for entry in entries:
+        if entry is None:
+            menu.separator()
+        elif isinstance(entry, Group):
+            _fill(menu.group(entry.label), entry.entries)
+        else:
+            label, action, accelerator, target = entry
+            menu.add(label, action, target, accelerator)
+
+
+def fill_menu_bar(bar: MenuBar) -> MenuBar:
+    """The menus of the table into the menu bar of the application (a menu or an entry that is there already stays)."""
+    for title, entries in MENUS:
+        _fill(bar.menu(title), entries)
+    return bar
+
+
+def fill_contexts(contexts: Contexts) -> Contexts:
+    """The right-click menu of the editor area (``editor``) into the context menus of the application."""
+    menu = contexts.menu("editor")
+    for item in CONTEXT_MENU:
+        if item is None:
+            menu.separator()
+        else:
+            label, action, target = item
+            menu.add(label, action, target)
+    return contexts

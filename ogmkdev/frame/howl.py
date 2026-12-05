@@ -110,12 +110,13 @@ class Editors:
         return self._lib.howl_command(name.encode()) == 0
 
     def status(self) -> Optional[dict]:
-        """The focused Howl editor: path, line, column, mode and whether it is modified (None if none)."""
+        """The focused Howl editor: path, line, column, mode, whether it is modified, how many carets it has (the cursor and the
+        extra carets of a multiple selection) and whether column mode is on (None if there is no editor)."""
         buffer = ctypes.create_string_buffer(4096)
         if self._lib.howl_status(buffer, len(buffer)) != 0:
             return None
         fields = buffer.value.decode("utf-8", "replace").split("\t")
-        if len(fields) != 4 or not fields[0]:
+        if len(fields) not in (4, 6) or not fields[0]:  # a library from before the carets was built has 4 fields
             return None
         line, _, column = fields[1].partition(":")
         return {
@@ -124,6 +125,8 @@ class Editors:
             "column": int(column) if column.isdigit() else 1,
             "mode": fields[2],
             "modified": fields[3] == "modified",
+            "carets": int(fields[4]) if len(fields) == 6 and fields[4].isdigit() else 1,
+            "column_mode": len(fields) == 6 and fields[5] == "column",
         }
 
     def changes(self, path: str, rows) -> bool:

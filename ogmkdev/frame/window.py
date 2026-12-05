@@ -29,7 +29,7 @@ from . import theme  # noqa: E402
 from .editors import EditorArea  # noqa: E402
 from .howl import Editors  # noqa: E402
 from .links_dialog import LinksDialog  # noqa: E402
-from .menus import CONTEXT_MENU, MENUS, PENDING, Group, all_actions  # noqa: E402
+from .menus import PENDING, fill_contexts, fill_menu_bar  # noqa: E402
 from .panels import PanelsMixin  # noqa: E402
 from .tabs import TabsMixin  # noqa: E402
 from .tools import ToolsMixin  # noqa: E402
@@ -40,6 +40,8 @@ from .preview import PreviewMixin  # noqa: E402
 from .testview import TestsMixin  # noqa: E402
 from .dock import DEFAULT_EDITOR_HEIGHT, DEFAULT_LEFT_WIDTH, DockMixin  # noqa: E402
 from .shell import GtkShell  # noqa: E402
+from ogmkdev.kit.interact import Place  # noqa: E402
+from ogmkdev.kit.menus import SEPARATOR, Item, Menu, Separator  # noqa: E402
 from ogmkdev.manage import Manage  # noqa: E402
 
 HIDDEN_NAMES = {".git", "node_modules", "__pycache__"}
@@ -110,6 +112,8 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.folder = os.path.abspath(folder)
         self.shell = GtkShell()  # the three tool sides and the tool windows; the widgets facade shows its layout in it
         self.manage = Manage(self.folder, shell=self.shell)
+        fill_menu_bar(self.manage.menus)  # the menus of the frame are the first content of the menu kit
+        fill_contexts(self.manage.contexts)
         self.widgets = self.manage.widgets
         self.shell.bind(self.widgets)
         self.shell.after_render = self._sync_tool_actions
@@ -266,34 +270,54 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
     # ------------------------------------------------------------ menus
 
     def _menubar(self, app: Gtk.Application) -> Gtk.Widget:
-        menu = Gio.Menu()
-        for title, entries in MENUS:
-            submenu = self._menu_model(entries, app)
-            if title == "View":
+        """The menu bar. Its model is built from the menu kit (``manage.menus``), so what a part of the program adds there is
+        a menu entry once ``rebuild_menus`` has run."""
+        self._menu_model = Gio.Menu()
+        self._accelerated: set = set()  # the action names that have an accelerator from the menus
+        self._fill_menu_model()
+        return Gtk.PopoverMenuBar.new_from_model(self._menu_model)
+
+    def rebuild_menus(self) -> None:
+        """The menu bar follows ``manage.menus`` again: an entry added to the kit (or taken from it) since the last time gets
+        its action, its accelerator and its place, and Search Everywhere finds it."""
+        self._install_menu_actions()
+        self._fill_menu_model()
+
+    def _fill_menu_model(self) -> None:
+        app = self.get_application()
+        model = self._menu_model
+        model.remove_all()
+        before, self._accelerated = self._accelerated, set()
+        for menu in self.manage.menus.shown(self):
+            if not isinstance(menu, Menu):
+                continue
+            submenu = self._gio_menu(menu.entries, app)
+            if menu.label == "View":
                 self._tool_items(submenu)
                 self._theme_items(submenu)
-            menu.append_submenu(title, submenu)
-        return Gtk.PopoverMenuBar.new_from_model(menu)
+            model.append_submenu(menu.label, submenu)
+        for name in before - self._accelerated:  # an entry that left the menus gives its key back
+            app.set_accels_for_action(f"win.{name}", [])
 
-    def _menu_model(self, entries, app: Gtk.Application) -> Gio.Menu:
-        """The model of a menu or a submenu: its actions, a Group as a submenu, and None starts a new section."""
+    def _gio_menu(self, entries, app: Optional[Gtk.Application], accelerate: bool = True) -> Gio.Menu:
+        """The Gio model of the entries of a menu of the kit: an item with its action, a menu inside it as a submenu, and a
+        separator starts a new section (which the menu draws apart). The accelerators of the items are the application's."""
         model = Gio.Menu()
         section = Gio.Menu()
-        for entry in list(entries) + [None]:  # the last section closes with the sentinel
-            if entry is None:
+        for entry in list(entries) + [SEPARATOR]:  # the last section closes with the sentinel
+            if isinstance(entry, Separator):
                 if section.get_n_items():
                     model.append_section(None, section)
                 section = Gio.Menu()
-            elif isinstance(entry, Group):
-                section.append_submenu(entry.label, self._menu_model(entry.entries, app))
+            elif isinstance(entry, Menu):
+                section.append_submenu(entry.label, self._gio_menu(entry.entries, app, accelerate))
             else:
-                label, name, accelerator, _target = entry
-                section.append(label, f"win.{name}")
-                if accelerator:
-                    app.set_accels_for_action(f"win.{name}", [accelerator])
-                if name == "open-folder":
+                section.append(entry.label, f"win.{entry.action}")
+                if accelerate and entry.accelerator and app is not None:
+                    app.set_accels_for_action(f"win.{entry.action}", [entry.accelerator])
+                    self._accelerated.add(entry.action)
+                if accelerate and entry.action == "open-folder":
                     # File > Open Recent follows Open Folder; _refresh_recent_menu fills it
-                    self._recent_menu = Gio.Menu()
                     section.insert_submenu(section.get_n_items(), "Open Recent", self._recent_menu)
         return model
 
@@ -391,54 +415,78 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         return bar
 
     def _install_actions(self) -> None:
-        for _path, (_label, name, _accelerator, target) in all_actions():
-            action = Gio.SimpleAction.new(name, None)
-            action.connect("activate", lambda _a, _p, t=target: self._run_target(t))
+        """An action for every entry of the menus and of the context menus: it runs the target of the entry."""
+        self._item_targets: dict = {}
+        self._install_menu_actions()
+
+    def _install_menu_actions(self) -> None:
+        for _path, item in self.manage.menus.walk():
+            self._install_item_action(item)
+        for name in self.manage.contexts.names():
+            for _path, item in self.manage.contexts.menu(name).walk():
+                self._install_item_action(item)
+
+    def _install_item_action(self, item: Item) -> None:
+        """The action of one entry. An action that is there keeps its name and takes the target the entry has now."""
+        self._item_targets[item.action] = item.target
+        if self.lookup_action(item.action) is None:
+            action = Gio.SimpleAction.new(item.action, None)
+            action.connect("activate", lambda _a, _p, name=item.action: self._run_target(self._item_targets[name]))
             self.add_action(action)
 
     def _install_context_menu(self) -> None:
-        """The right-click menu of the editor area: a popover of the window, so it lies over the
-        Howl editors and the rest of the frame."""
-        groups: list = [[]]
-        for item in CONTEXT_MENU:
-            if item is None:
-                groups.append([])
-            else:
-                groups[-1].append(item)
-        model = Gio.Menu()
-        for group in groups:
-            section = Gio.Menu()
-            for label, name, _target in group:
-                section.append(label, f"win.{name}")
-            model.append_section(None, section)
-        for group in groups:
-            for _label, name, target in group:
-                action = Gio.SimpleAction.new(name, None)
-                action.connect("activate", lambda _a, _p, t=target: self._run_target(t))
-                self.add_action(action)
-        self._context_popover = Gtk.PopoverMenu.new_from_model(model)
+        """The right-click menu of the editor area: a popover of the window, so it lies over the Howl editors and the rest of
+        the frame. What it shows is asked for when it opens (``context_model``)."""
+        self._context_popover = Gtk.PopoverMenu.new_from_model(Gio.Menu())
         self._context_popover.set_parent(self.area.root)
         self._context_popover.set_has_arrow(False)
         click = Gtk.GestureClick(button=3)
         click.connect("pressed", self._on_context_pressed)
         self.area.root.add_controller(click)
 
+    def context_model(self, name: str = "editor", things: Sequence = ()) -> Gio.Menu:
+        """The Gio menu that the context menu ``name`` shows now: first what the things under the pointer bring along (a type
+        with a ``context_menu`` method), then the entries of the menu in ``manage.contexts`` whose ``when`` fits the frame."""
+        entries = self.manage.contexts.build(name, things, context=self)
+        for entry in entries:
+            if isinstance(entry, Item):
+                self._install_item_action(entry)
+        return self._gio_menu(entries, self.get_application(), accelerate=False)
+
+    def _place_at(self, x: float, y: float) -> Place:
+        """The place under the pointer in the editor area: the file that has the focus and where on the screen. The line and the
+        column are not known to the frame from a pointer position, so a provider of the surface answers by the file and the
+        position on the screen."""
+        status = self.editors.status()
+        return Place(path=status["path"] if status else "", x=x, y=y)
+
     def _on_context_pressed(self, gesture, _n_press, x, y) -> None:
         if gesture.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
             self.show_xml_menu(x, y)  # Ctrl+right-click: the element menu of XML, SVG and HTML
             return
+        things = self.manage.surface.touch(self._place_at(x, y)).menu()
+        self._context_popover.set_menu_model(self.context_model("editor", things))
         rect = Gdk.Rectangle()
         rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
         self._context_popover.set_pointing_to(rect)
         self._context_popover.popup()
 
-    def _run_target(self, target: str) -> None:
+    def _run_target(self, target) -> None:
+        """What an entry runs: a function, a Howl command ("howl:save") in the focused editor, or the name of a method of
+        the frame."""
+        if callable(target):
+            target()
+            return
         if target.startswith("howl:"):
             command = target[len("howl:"):]
             if not self.editors.command(command):
                 self.set_status(f"{command}: no Howl editor has the focus")
             return
-        getattr(self, target)()
+        method = getattr(self, target, None)
+        if not callable(method):
+            self.set_status(f"{target}: the frame has no such command")
+            return
+        method()
 
     def __getattr__(self, name: str):
         # entries and buttons whose feature is not wired yet report that instead of failing
@@ -825,8 +873,10 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         path = info["path"] if info else self.area.current_path()
         if info:
             state = "modified" if info["modified"] else "saved"
+            carets = f"   {info['carets']} carets" if info["carets"] > 1 else ""  # a multiple selection is on
+            column = "   column mode" if info["column_mode"] else ""
             self.position.set_text(f"{os.path.basename(info['path'])}   {info['line']}:{info['column']}"
-                                   f"   {info['mode']}   {state}")
+                                   f"   {info['mode']}   {state}{carets}{column}")
         self._autosave_tick(info, path)
         self.track_history(path)
         self._follow_focus(path)
@@ -1072,6 +1122,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
     def _install_recent_actions(self) -> None:
         """The actions of File > Open Recent: one opens the project whose folder is the string parameter, the other is the
         placeholder of an empty list (disabled)."""
+        self._recent_menu = Gio.Menu()  # File > Open Recent: _refresh_recent_menu fills it, the menu bar links it
         opener = Gio.SimpleAction.new("open-recent", GLib.VariantType.new("s"))
         opener.connect("activate", lambda _action, parameter: self.set_project(parameter.get_string()))
         self.add_action(opener)

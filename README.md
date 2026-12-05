@@ -51,13 +51,17 @@ grammar or language server. Every language here is implemented in this repositor
 
 ## The editor
 
-- Menu bar (File, Edit, View, Tools, Settings, Run, Help) and icon toolbar, both generated from the tables
-  `MENUS` (`ogmkdev/frame/menus.py`) and `TOOLBAR` (`ogmkdev/frame/window.py`). The Tools menu groups its entries
-  in submenus: Navigate, New Component, Index, Tests and Git.
+- Menu bar (File, Edit, View, Tools, Settings, Run, Help) and icon toolbar. The tables `MENUS` and `CONTEXT_MENU`
+  (`ogmkdev/frame/menus.py`) are only the first content of the menu kit (`ogmkdev/kit/menus.py`, held by `Manage.menus` and
+  `Manage.contexts`); the frame builds its GTK menus, the actions with their accelerators and the right-click menu of the
+  editor from that kit, so an entry added to the kit is a menu entry like the others (see *Extending the menus*). The toolbar is
+  the table `TOOLBAR` (`ogmkdev/frame/window.py`). The Tools menu groups its entries in submenus: Navigate, New Component,
+  Index, Tests and Git; Edit has the submenu Multiple Cursors.
 - Left panel: project files (lazy tree), run configurations, hierarchy, structure, history and Git.
   Bottom panel: console, tests, variables and watches, problems, search, TODO, changes, preview, index and resources.
   Right panel: empty until a tab is dragged there (or moved there with the tab menu).
-- Editors in panes; the status line shows the cursor, the mode, and whether the file is modified.
+- Editors in panes; the status line shows the cursor, the mode, and whether the file is modified, and with several
+  carets how many there are (`3 carets`) and whether column mode is on (`column mode`).
 - EditorConfig applied on open and on save: indent, tab width, line endings, charset, trailing whitespace,
   final newline. A saved file that differs from its EditorConfig is written again, and the editor reloads
   it. Scoping keys: `ogmkdev_language`, `ogmkdev_dialect`.
@@ -90,8 +94,9 @@ grammar or language server. Every language here is implemented in this repositor
 | Ctrl+F | search forward in the editor (Howl's search); Enter for the next match |
 | Ctrl+Space | code template of the word before the cursor; otherwise Howl's completion |
 | Ctrl+Z / Ctrl+Shift+Z | undo / redo |
-| Alt+click | put an extra caret where the mouse is, or take it away |
+| Alt+click, Ctrl+Shift+click | put an extra caret where the mouse is, or take it away |
 | Ctrl+Alt+Up / Ctrl+Alt+Down | add a caret above the topmost / below the bottommost caret |
+| Shift+Alt+I | split the selection into one caret at the end of each of its lines (select all, then this: a caret on every line) |
 | Shift+F9 | debug the selected run configuration (GDB or XDebug type) |
 | F5 / F8 / F7 / Shift+F7 | while debugging: continue / step over / step into / step out |
 | Shift+F5 | stop debugging |
@@ -99,7 +104,45 @@ grammar or language server. Every language here is implemented in this repositor
 | Ctrl+Alt+J | select the word at the cursor, then each next occurrence of the selection |
 | Ctrl+Shift+Alt+J | select all occurrences of the selection, or of the word at the cursor |
 | Escape | end the extra carets, the cursor stays |
+| Backspace, Delete, Return, Tab, arrows, Home, End, typing | act at every caret (Delete at the end of a line joins the next line) |
 | F9 | toggle breakpoint on the cursor line |
+
+## Multiple cursors
+
+All of it is in Edit > Multiple Cursors, in the keys above and in the Howl commands of the same names
+(`editor-select-next-occurrence`, `editor-select-all-occurrences`, `editor-add-caret-above`, `editor-add-caret-below`,
+`editor-split-selection-into-lines`, `editor-toggle-column-mode`):
+
+- **Next occurrence** (Ctrl+Alt+J): with nothing selected the word at the cursor, then each further occurrence of the
+  selection, one caret for each. **All occurrences** (Ctrl+Shift+Alt+J) selects every occurrence at once.
+- **Carets above and below** (Ctrl+Alt+Up and Down) and **Alt+click** (or Ctrl+Shift+click, for desktops whose window
+  manager keeps Alt) place carets by hand; a click on a caret takes it away, and a drag makes the caret a selection.
+- **Split selection into lines** (Shift+Alt+I) turns a selection over several lines into one caret per line. Select All
+  followed by it gives a caret on every line; a selection that ends in column 1 of a line has no caret on that last line.
+- **Column mode**: Alt+Shift+drag or Ctrl+middle-button drag selects a box of carets; with Edit > Multiple Cursors >
+  Column Selection Mode on, a plain drag does.
+- With several carets, typing, Backspace, Delete, Return, Tab, the arrow keys, Home and End act at every caret, and one undo
+  takes the whole edit back. Escape ends the extra carets; Select Next Occurrence after Select All keeps one caret.
+- The status line shows the number of carets and column mode.
+
+`tests/test_ui_frame_multicursor.py` drives all of it through the real keys (xdotool on Xvfb) and the menu;
+`howl/spec/ui/multi_cursor_spec.moon` has the specs of the editor.
+
+### Extending the menus
+
+The menu kit is a tree: `manage.menus.menu("Tools")` (or `manage.menus.extend(...)`) adds a menu, a submenu or an entry; an entry
+is a label, an action name, a target and an accelerator. The target is a method of the frame, `"howl:<command>"` for a Howl
+command in the focused editor, or a function. `frame.rebuild_menus()` builds the menu bar again from the kit, and every entry
+has its action, its accelerator and its place in Search Everywhere:
+
+```python
+frame.manage.menus.extend("Tools/Navigate", "Show Metrics", "show-metrics", show_metrics, "<Control><Alt>m", after="show-structure")
+frame.rebuild_menus()
+```
+
+An entry may carry a `when` condition; a menu entry that is taken away gives its key back. The right-click menu of the editor
+area is built the same way, on demand, from `manage.contexts` (the entries of the things under the pointer come first, then
+the entries of the application).
 
 ## BareDown: our own markup language
 
@@ -399,6 +442,8 @@ default, `${name}` without a default stays as written, and `$0` is where the cur
 | Path | Contents |
 |---|---|
 | `ogmkdev/frame/` | GTK 4 window (`window.py` and its mixins): menus, panes, panels, debugging, index and project tools; `shell.py` shows the layout of the tool widgets (notebooks, drop strips, tool windows), `dock.py` is the frame's API for it (`add_tool`, `show_tool`, `tool_on_top`) |
+| `ogmkdev/kit/` | the kits: separate APIs (widgets, windows, dialogs, storage, settings, menus, interact, channels), standard library only, no kit uses another kit, nothing is an event (`tests/test_kit_rules.py` keeps these rules) |
+| `ogmkdev/manage/` | only the facades that hold the kits together (Widgets, Windows, Dialogs, Storage, Settings), the service manager and `Manage`, which the frame makes once; no GTK |
 | `ogmkdev/document.py` | document model (text, settings, language, diagnostics), no GUI |
 | `ogmkdev/highlight.py` | highlighting spans from our own tokenizers, tag styles |
 | `ogmkdev/baredown.py` | BareDown parser, tokenizer, HTML renderer |

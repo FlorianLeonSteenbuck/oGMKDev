@@ -59,6 +59,37 @@ describe 'Editor with several carets', ->
       assert.equal 1, editor.cursor.pos
       assert.equal 4, editor.view\extra_carets![1].pos
 
+  describe 'the commands for backspace and delete', ->
+    it 'delete-back removes the character before each caret', ->
+      editor.buffer.text = 'abc\nabc'
+      editor.cursor.pos = 4
+      editor.view\set_extra_carets {{pos: 8, anchor: 8}}
+      editor\delete_back!
+      assert.equal 'ab\nab', editor.buffer.text
+
+    it 'delete-forward removes the character after each caret', ->
+      editor.buffer.text = 'abc\nabc'
+      editor.cursor.pos = 1
+      editor.view\set_extra_carets {{pos: 5, anchor: 5}}
+      editor\delete_forward!
+      assert.equal 'bc\nbc', editor.buffer.text
+      assert.equal 1, editor.cursor.pos
+      assert.equal 4, editor.view\extra_carets![1].pos
+
+    it 'delete-forward removes every selection', ->
+      editor.buffer.text = 'abc\nabc'
+      editor.cursor.pos = 2
+      editor.view.selection\set 1, 2
+      editor.view\set_extra_carets {{pos: 6, anchor: 5}}
+      editor\delete_forward!
+      assert.equal 'bc\nbc', editor.buffer.text
+
+    it 'delete-forward is the plain command with one caret', ->
+      editor.buffer.text = 'abc'
+      editor.cursor.pos = 2
+      editor\delete_forward!
+      assert.equal 'ac', editor.buffer.text
+
   describe 'movement', ->
     it 'moves every caret with the left and right keys', ->
       editor.cursor.pos = 3
@@ -156,6 +187,14 @@ describe 'Editor with several carets', ->
       editor\select_next_occurrence!
       assert.equal 17, editor.selection.anchor
       assert.equal 2, #editor.view\extra_carets!
+
+    it 'takes the whole selection of Select All as the text to look for', ->
+      editor.cursor.pos = 1
+      editor.selection\select_all!
+      editor\select_next_occurrence!
+      assert.equal 1, editor.selection.anchor
+      assert.equal 20, editor.view.selection.end_pos
+      assert.equal 0, #editor.view\extra_carets!
 
     it 'selects all occurrences of the word at the cursor', ->
       editor.cursor.pos = 10
@@ -334,6 +373,25 @@ describe 'Editor with several carets', ->
       editor\split_selection_into_lines!
       assert.equal 0, #editor.view\extra_carets!
       assert.is_false editor.selection.empty
+
+    it 'splits what Select All selected, although Select All leaves the cursor where it was', ->
+      editor.cursor.pos = 1
+      editor.selection\select_all!
+      editor\split_selection_into_lines!
+      assert.same {3, 6}, [c.pos for c in *editor.view\extra_carets!]
+      assert.equal 9, editor.view.cursor.pos
+      editor\insert '!'
+      assert.equal 'ab!\ncd!\nef!', editor.buffer.text
+
+    it 'splits what Select All selected in a text that ends with a line break', ->
+      editor.buffer.text = 'ab\ncd\nef\n'
+      editor.cursor.pos = 1
+      editor.selection\select_all!
+      editor\split_selection_into_lines!
+      assert.same {3, 6}, [c.pos for c in *editor.view\extra_carets!]
+      assert.equal 9, editor.view.cursor.pos
+      editor\insert '!'
+      assert.equal 'ab!\ncd!\nef!\n', editor.buffer.text
 
   describe 'mouse gestures', ->
     press = (fields) -> editor\_multi_gesture moon.copy({button: 1, nr_presses: 1}, fields)

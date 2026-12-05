@@ -8,44 +8,13 @@ Otherwise they are skipped.
 
 import os
 import shutil
-import subprocess
 import time
 import unittest
 
-from tests.frame_support import FrameTestCase, GTK_AVAILABLE, SKIP_REASON, pump_until, read, walk, write
+from tests.frame_support import FrameTestCase, GTK_AVAILABLE, SKIP_REASON, pump_until, read, send_keys, walk, write
 
 # the keys that opened the command line of Howl (find, switch buffer, run, go to line, replace, ...)
 OLD_COMMAND_LINE_KEYS = ("ctrl+f", "ctrl+b", "ctrl+r", "ctrl+g", "ctrl+h", "alt+s", "alt+g", "ctrl+shift+v")
-
-
-def _xid(frame):
-    """The X11 window of a frame (the tests run on Xvfb), or None."""
-    try:
-        import gi
-
-        gi.require_version("GdkX11", "4.0")
-        from gi.repository import GdkX11
-
-        return GdkX11.X11Surface.get_xid(frame.get_surface())
-    except (ImportError, ValueError, AttributeError, TypeError):
-        return None
-
-
-def _send_keys(frame, *keys) -> None:
-    """Real key presses to the window of the frame (under xvfb there is no window manager: the window is focused first, and
-    other windows of the process, left by earlier tests, must not take the keys)."""
-    xid = _xid(frame)
-    if xid is not None:
-        windows = [str(xid)]
-    else:
-        windows = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(os.getpid())],
-                                 capture_output=True, text=True).stdout.split()
-    for window in windows:
-        subprocess.run(["xdotool", "windowfocus", window], check=False, capture_output=True)
-    pump_until(lambda: False, timeout=0.4)
-    for key in keys:
-        subprocess.run(["xdotool", "key", "--clearmodifiers", key], check=False)
-        pump_until(lambda: False, timeout=0.5)
 
 
 def _editor_widgets(page):
@@ -68,10 +37,10 @@ class NoCommandLineTests(FrameTestCase):
         page = frame.area.current_page()
         pump_until(lambda: False, timeout=0.8)
         # the keys do reach the editor: Ctrl+End goes to the end of the text
-        _send_keys(frame, "ctrl+End")
+        send_keys(frame, "ctrl+End")
         self.assertTrue(pump_until(lambda: (frame.editors.status() or {}).get("line") == 4, timeout=5),
                         "the key presses do not reach the Howl editor, so this test would prove nothing")
-        _send_keys(frame, "ctrl+Home")
+        send_keys(frame, "ctrl+Home")
         _content, parts = _editor_widgets(page)
         grid = parts[0]
         height = grid.get_height()
@@ -79,7 +48,7 @@ class NoCommandLineTests(FrameTestCase):
         self.assertGreater(height, 100)
         for key in OLD_COMMAND_LINE_KEYS:
             with self.subTest(key=key):
-                _send_keys(frame, key)
+                send_keys(frame, key)
                 _content, now = _editor_widgets(page)
                 self.assertEqual(len(parts), len(now), f"{key} added a part to the editor")
                 self.assertEqual(height, grid.get_height(), f"{key} took height from the editor: a bar opened under it")
@@ -96,7 +65,7 @@ class NoCommandLineTests(FrameTestCase):
         self.assertEqual(["<Control>o"], list(self.app.get_accels_for_action("win.open")))
         saved = []
         frame.save_current = lambda: saved.append(True)  # the action looks the method up when it runs
-        _send_keys(frame, "ctrl+s")
+        send_keys(frame, "ctrl+s")
         self.assertEqual([True], saved, "Ctrl+S in the editor reaches the frame, not a Howl command")
 
 

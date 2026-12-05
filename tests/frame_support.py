@@ -183,3 +183,35 @@ def drag_with_mouse(frame, start, end, while_dragging=None, steps=25) -> bool:
     xdotool("mouseup", 1)
     pump_until(lambda: False, timeout=0.8)
     return True
+
+
+def xid_of(frame):
+    """The X11 window of a frame (the tests run on Xvfb), or None."""
+    try:
+        gi.require_version("GdkX11", "4.0")
+        from gi.repository import GdkX11
+
+        return GdkX11.X11Surface.get_xid(frame.get_surface())
+    except (ImportError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def send_keys(frame, *keys, settle=0.5) -> None:
+    """Real key presses to the window of the frame, as xdotool names them (``ctrl+alt+j``, ``BackSpace``, ``x``). Under xvfb
+    there is no window manager: the window is focused first, and other windows of the process, left by earlier tests, must not
+    take the keys. Each key gets ``settle`` seconds of the main loop."""
+    import os
+    import subprocess
+
+    xid = xid_of(frame)
+    if xid is not None:
+        windows = [str(xid)]
+    else:
+        windows = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(os.getpid())],
+                                 capture_output=True, text=True).stdout.split()
+    for window in windows:
+        subprocess.run(["xdotool", "windowfocus", window], check=False, capture_output=True)
+    pump_until(lambda: False, timeout=0.4)
+    for key in keys:
+        subprocess.run(["xdotool", "key", "--clearmodifiers", key], check=False)
+        pump_until(lambda: False, timeout=settle)
