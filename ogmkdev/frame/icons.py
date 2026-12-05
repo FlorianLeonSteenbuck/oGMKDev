@@ -19,11 +19,14 @@ from typing import Optional
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import Gio, Gtk  # noqa: E402
 
 THEME = "ogmkdev"
 SEARCH_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "icons")  # the folder that holds the theme
 THEME_FOLDER = os.path.join(SEARCH_PATH, THEME)
+# The logo of the program. A package installs it under the name of the program in the hicolor theme; a checkout has it here only.
+APP_ICON = "ogmkdev"
+LOGO_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "packaging", "logo.svg")
 
 # The icons of the tree. The name is also the kind of the row (the tree keeps the name in a column), so a folder is told by it.
 FOLDER = "folder-symbolic"
@@ -50,6 +53,17 @@ def install(display) -> None:
     if SEARCH_PATH not in (icons.get_search_path() or []):
         icons.add_search_path(SEARCH_PATH)
     Gtk.Settings.get_for_display(display).set_property("gtk-icon-theme-name", THEME)
+
+
+def logo_for(display, size: int = 128):
+    """What the About dialog shows as the logo: ``("name", APP_ICON)`` when the icon theme has the logo (the program is installed),
+    else ``("paintable", ...)`` made of ``packaging/logo.svg`` (the program runs from a checkout: GTK would draw its "image
+    missing" picture for the name), else ``None``."""
+    if Gtk.IconTheme.get_for_display(display).has_icon(APP_ICON):
+        return "name", APP_ICON
+    if os.path.isfile(LOGO_FILE):
+        return "paintable", Gtk.IconPaintable.new_for_file(Gio.File.new_for_path(LOGO_FILE), size, 1)
+    return None
 
 
 def file_of(name: str) -> Optional[str]:

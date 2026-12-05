@@ -114,7 +114,8 @@ def howl_css(mode: str, scheme: str) -> str:
     variables = "\n".join(f"  --{key.replace('_', '-')}: {value};" for key, value in colors.items())
     rules = [
         ":root {", variables, "}",
-        f"window {{ background-color: {colors['background']}; }}",
+        # (no rule on 'window': Howl's theme is loaded with a priority above the frame's, so a colour of the editor on every window
+        # would cover the chrome of the frame and its dialogs wherever they leave a margin)
         f".content-box {{ background-color: {colors['background']}; }}",
         f".gutter {{ background-color: {colors['gutter_background']}; color: {colors['gutter_foreground']}; }}",
         f".indicator {{ background-color: {colors['chrome']}; color: {colors['chrome_text']}; }}",

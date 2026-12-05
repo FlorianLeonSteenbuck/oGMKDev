@@ -81,6 +81,17 @@ grammar or language server. Every language here is implemented in this repositor
   A tab is at least 30 pixels high and the tab bar starts a few pixels under the divider above it: the handle of a divider reaches
   into the first pixels below it, and a press there would drag the divider instead of the tab.
   `tests/test_ui_frame_look.py` reads the CSS and looks at the pixels GTK really draws.
+- **The look does not depend on the theme of the system.** The frame paints its menu bar, popups, dialogs and window controls from
+  its own palette, and takes back what a GTK theme could add to them, because a theme's `background-image`, border, shadow, outline
+  and `opacity` are not covered by a `background-color`: the menu bar is a flat strip (not the dark pill a dark theme makes of it),
+  a popup menu is its `contents` node only (the `popover` node around it is clear, so the rounded corners show no square and no
+  dark frame, and it has a hairline in the border colour and a light shadow), the controls of a window (the cross of the About
+  dialog) are a plain glyph in the colour of the chrome, and the separators, the frames of the tabs, the arrows of a tab bar, the
+  magnifier of a search field and the focus ring of a field are drawn from the palette as well. Howl's theme (loaded at a higher
+  priority than the frame's) paints the editor only: it has no rule on the whole `window`, which covered the chrome of every dialog.
+  `tests/test_ui_frame_systheme.py` loads a hostile theme at the priority of a theme (an image on the menu bar, frames and heavy
+  shadows on the popups, coloured dots as window controls with the glyph hidden) and compares the frame, and a dialog, under the
+  light and the dark variant of the theme of the system (they must not differ outside the editor's text).
 - Left panel: project files (lazy tree), run configurations, hierarchy, structure, history and Git.
   Bottom panel: console, tests, variables and watches, problems, search, TODO, changes, preview, index and resources.
   Right panel: empty until a tab is dragged there (or moved there with the tab menu).

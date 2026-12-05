@@ -11,8 +11,16 @@ Needs PyGObject with GTK 4, a display and libhowl.so.
 import os
 import unittest
 
-from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase, pump_until, read, write
+from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase, pump_until, read, walk, write
 from tests.test_ui_frame_menus import flatten
+
+try:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import GLib, Gtk  # noqa: E402
+except Exception:  # pragma: no cover - reported as a skip
+    pass
 
 
 def names_in(frame, path):
@@ -123,6 +131,56 @@ class NewFileTests(FrameTestCase):
         frame._tree_target = os.path.join(self.folder, "a.txt")
         frame.copy_tree_path()
         self.assertEqual([os.path.join(self.folder, "a.txt")], copied)
+
+
+@unittest.skipUnless(GTK_AVAILABLE, SKIP_REASON)
+class TreeMenuTests(FrameTestCase):
+    """The right-click menu of the Files tree is a popover, and a tree view takes no popover among its children."""
+
+    def criticals(self):
+        """A list that collects, from now until the test ends, the criticals of GTK about the place of a widget among its siblings
+        (the one a popover on a tree view caused: its css node had no place beside the buttons of the columns)."""
+        found = []
+
+        def collect(_domain, _level, message, _data):
+            if "gtk_css_node_insert_after" in message:
+                found.append(message)
+
+        handler = GLib.log_set_handler("Gtk", GLib.LogLevelFlags.LEVEL_CRITICAL, collect, None)
+        self.addCleanup(GLib.log_remove_handler, "Gtk", handler)
+        return found
+
+    def test_the_popover_of_the_tree_belongs_to_the_scrolled_window_and_gtk_has_nothing_to_say(self):
+        found = self.criticals()
+        frame = self.frame()
+        pump_until(lambda: False, timeout=0.3)
+        self.assertEqual([], found)
+        self.assertIs(frame.files_page, frame._tree_popover.get_parent(), "a tree view has the buttons of its columns as children")
+
+    def test_a_right_click_on_a_row_selects_it_and_opens_the_menu_at_the_click(self):
+        write(self.folder, "docs/a.txt", "a\n")
+        frame = self.frame()
+        self.assertTrue(pump_until(lambda: frame._loaded_iter(self.folder) is not None, timeout=10))
+        pump_until(lambda: False, timeout=0.5)
+        docs = os.path.join(self.folder, "docs")
+        path = frame.tree_store.get_path(frame._loaded_iter(docs))
+        cell = frame.tree.get_cell_area(path, frame.tree.get_column(1))
+        x, y = cell.x + 4, cell.y + cell.height // 2
+        view_x, view_y = frame.tree.convert_bin_window_to_widget_coords(x, y)
+        found = self.criticals()
+        frame._on_tree_pressed(None, 1, view_x, view_y)
+        self.assertTrue(pump_until(lambda: frame._tree_popover.get_mapped(), timeout=5))
+        self.assertEqual(docs, frame._tree_target)
+        self.assertEqual(docs, frame.selected_tree_path())
+        rect = frame._tree_popover.get_pointing_to()[1]
+        expected = frame.tree.translate_coordinates(frame.files_page, view_x, view_y)
+        self.assertEqual((int(expected[0]), int(expected[1])), (rect.x, rect.y), "the menu opens where the pointer is")
+        labels = [widget.get_label() for widget in walk(frame._tree_popover) if isinstance(widget, Gtk.Label)]
+        for entry in ("New File...", "New Folder...", "Copy Path"):
+            self.assertIn(entry, labels)
+        self.assertEqual([], found)
+        frame._tree_popover.popdown()
+        pump_until(lambda: not frame._tree_popover.get_mapped(), timeout=3)  # the popup is gone before its window is
 
 
 @unittest.skipUnless(GTK_AVAILABLE, SKIP_REASON)

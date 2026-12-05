@@ -34,9 +34,10 @@ class FilesMixin:
     # ------------------------------------------------------------------------------------------------ the menu of the tree
 
     def _install_tree_menu(self) -> None:
-        """The right-click menu of the Files tree: a popover of the tree. What it shows is asked for when it opens."""
+        """The right-click menu of the Files tree: a popover on the scrolled window that holds the tree (a tree view has the buttons
+        of its columns as children, and GTK does not place a popover among them). What it shows is asked for when it opens."""
         self._tree_popover = Gtk.PopoverMenu.new_from_model(Gio.Menu())
-        self._tree_popover.set_parent(self.tree)
+        self._tree_popover.set_parent(self.files_page)
         self._tree_popover.set_has_arrow(False)
         click = Gtk.GestureClick(button=3)
         click.connect("pressed", self._on_tree_pressed)
@@ -50,8 +51,9 @@ class FilesMixin:
             self.tree.get_selection().select_path(hit[0])
             self._tree_target = self.tree_store[self.tree_store.get_iter(hit[0])][1]
         self._tree_popover.set_menu_model(self.context_model("tree"))
+        point = self.tree.translate_coordinates(self.files_page, x, y) or (x, y)  # the popover is a child of the scrolled window
         rect = Gdk.Rectangle()
-        rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
+        rect.x, rect.y, rect.width, rect.height = int(point[0]), int(point[1]), 1, 1
         self._tree_popover.set_pointing_to(rect)
         self._tree_popover.popup()
 

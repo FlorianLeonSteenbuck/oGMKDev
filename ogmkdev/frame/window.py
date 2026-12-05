@@ -46,7 +46,7 @@ from ogmkdev.kit.menus import SEPARATOR, Item, Menu, Separator  # noqa: E402
 from ogmkdev.manage import Manage  # noqa: E402
 
 LOOSE_LABEL = "Loose files"  # the tree entry for open files the tree does not show
-APP_ICON = "ogmkdev"       # the logo (packaging/logo.svg) is installed under this name in the hicolor theme
+APP_ICON = icons.APP_ICON  # the logo (packaging/logo.svg) is installed under this name in the hicolor theme
 EDGE_COLUMN_DEFAULT = 120  # the edge line when the file's EditorConfig sets no max_line_length
 AUTOSAVE_SECONDS = 2       # a modified file is saved this long after it was changed (autosave)
 
@@ -1226,5 +1226,11 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
                                          "and debugging.\n\nBuild: " + build.summary())
         about.set_system_information(f"oGMKDev {__version__}\nBuild: {build.summary()}")
         about.set_license_type(Gtk.License.GPL_2_0_ONLY)
-        about.set_logo_icon_name(APP_ICON)  # the logo is installed as the icon of the application
+        logo = icons.logo_for(self.get_display())  # the icon of the installed program, or the logo file of a checkout
+        if logo is not None:
+            kind, value = logo
+            if kind == "name":
+                about.set_logo_icon_name(value)
+            else:
+                about.set_logo(value)
         about.present()

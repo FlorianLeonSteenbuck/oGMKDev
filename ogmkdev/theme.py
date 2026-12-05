@@ -121,11 +121,17 @@ def css(colors: Dict[str, str]) -> str:
     selected = f"background-color: {colors['selection']}; color: {colors['foreground']};"
     text, line, accent = colors["foreground"], colors["chrome_border"], colors["accent"]
     hover, pressed, tint = f"alpha({text}, 0.09)", f"alpha({text}, 0.16)", f"alpha({accent}, 0.20)"
+    # Where the frame draws the look itself, what the theme of the system paints is switched off: a dark theme gives the menu bar an
+    # image, the popups a frame and a shadow, and that showed in the light mode (the colours alone do not cover an image).
+    plain = "background-image: none; border-image: none; outline: none; text-shadow: none;"
+    bare = plain + " box-shadow: none;"
     return "\n".join([
         # ---- colours
         "scrolledwindow, viewport, grid { " + chrome + " }",
-        "window, .background, dialog, popover, popover contents, menubar, toolbar, notebook > header, statusbar, "
+        "window, .background, dialog, popover contents, popover > arrow, menubar, toolbar, notebook > header, statusbar, "
         "paned > separator, button, label, box { " + chrome + " }",
+        # what a system theme may paint on these (an image, a frame, a shadow) is not wanted: the colours above are the look
+        f"window, .background, dialog, menubar, toolbar, notebook > header, statusbar {{ {plain} }}",
         "entry, searchentry, list, listbox, treeview, treeview.view { " + field + " }",
         "row:selected, treeview.view:selected { " + selected + " }",
         f"textview text {{ {field} }}",
@@ -149,10 +155,11 @@ def css(colors: Dict[str, str]) -> str:
         f".ogmkdev-segmented button:hover {{ background-color: {hover}; }}",
         f".ogmkdev-segmented button:checked {{ background-color: alpha({accent}, 0.30); border-color: {accent}; }}",
         f"button:focus-visible {{ outline: 2px solid alpha({accent}, 0.6); outline-offset: -2px; }}",
-        # entries
+        # entries (the magnifier and the clear button of a search field are painted in the colour of the text, a little dimmed)
         f"entry, searchentry {{ border: 1px solid {line}; border-radius: 4px; box-shadow: none; min-height: 0; "
         f"padding: 3px 6px; }}",
-        f"entry:focus-within, searchentry:focus-within {{ border-color: {accent}; "
+        f"entry image, searchentry image {{ color: alpha({text}, 0.7); }}",
+        f"entry:focus-within, searchentry:focus-within {{ border-color: {accent}; outline: none; "
         f"box-shadow: 0 0 0 1px alpha({accent}, 0.35); }}",
         # spin buttons: one field with a hairline, its two buttons divided by hairlines
         f"spinbutton {{ {field} border: 1px solid {line}; border-radius: 4px; box-shadow: none; }}",
@@ -185,6 +192,9 @@ def css(colors: Dict[str, str]) -> str:
         # the tooltips of the frame (GTK's are a dark bubble on every palette)
         f"tooltip, tooltip.background {{ background-color: {colors['chrome']}; color: {colors['chrome_text']}; "
         f"border: 1px solid {line}; border-radius: 4px; box-shadow: 0 2px 8px alpha(#000000, 0.2); }}",
+        # a notebook has no frame of its own (a theme draws one on a notebook of the class 'frame'): the dividers of the panes and the
+        # tab bars have the hairlines
+        f"notebook, notebook.frame, notebook > stack {{ {bare} border: none; border-radius: 0; }}",
         # the tabs: no frames and no separators, a line of the accent under the tab that is shown
         # (the handle of a paned reaches into the first pixels of the tab bar below it, 9 pixels around its line: the tabs start
         # below that, or the press on a tab would drag the divider and not the tab)
@@ -202,6 +212,11 @@ def css(colors: Dict[str, str]) -> str:
         f"notebook > header.left tab:checked {{ box-shadow: inset -2px 0 {accent}; }}",
         f"notebook > header.right tab:checked {{ box-shadow: inset 2px 0 {accent}; }}",
         "notebook > header tab button { padding: 1px; min-height: 0; min-width: 0; margin: 0 0 0 4px; }",
+        # the arrows that scroll a tab bar that is too short take the colour of the text, not of the theme of the system
+        f"notebook > header arrow {{ {bare} background-color: transparent; border: none; color: {text}; }}",
+        f"notebook > header arrow:hover {{ background-color: {hover}; }}",
+        # the dividers (between the buttons of the toolbar, between panes) are a hairline in the colour of the border
+        f"separator {{ {bare} background-color: {line}; border: none; }}",
         # the dividers between panes are a hairline (a handle that is wide has a hairline in the middle)
         f"paned > separator {{ min-width: 1px; min-height: 1px; border: none; background-image: none; "
         f"background-color: {line}; }}",
@@ -210,16 +225,31 @@ def css(colors: Dict[str, str]) -> str:
         f"paned.vertical > separator.wide {{ min-height: 5px; background-color: transparent; "
         f"background-image: linear-gradient(to bottom, transparent 2px, {line} 2px, {line} 3px, transparent 3px); }}",
         # the menu bar and the menus: rounded entries with a tint of the accent, a hairline around the popup
-        "menubar { padding: 0 4px; border: none; box-shadow: none; }",
-        "menubar > item { border-radius: 4px; padding: 3px 10px; margin: 2px 0; min-height: 0; }",
+        f"menubar {{ {bare} padding: 0 4px; margin: 0; border: none; border-radius: 0; min-height: 0; }}",
+        f"menubar > item {{ {bare} border: none; border-radius: 4px; padding: 3px 10px; margin: 2px 0; min-height: 0; }}",
         f"menubar > item:hover, menubar > item:checked {{ background-color: {tint}; }}",
-        f"popover.menu > contents {{ border: 1px solid {line}; border-radius: 8px; padding: 4px; "
-        f"box-shadow: 0 4px 14px alpha(#000000, 0.22); }}",
-        "popover.menu modelbutton { border-radius: 4px; padding: 4px 10px; min-height: 0; min-width: 0; }",
+        # a popup is a surface of its own: only its bubble ('contents') is drawn, the popover around it is clear, so that no frame or
+        # square of the colour of the chrome shows around the rounded corners, over the editor
+        f"popover, popover.background, popover.menu {{ {bare} background-color: transparent; border: none; border-radius: 0; }}",
+        f"popover > arrow {{ {bare} border: 1px solid {line}; }}",
+        f"popover.menu > contents {{ {plain} background-color: {colors['chrome']}; border: 1px solid {line}; "
+        f"border-radius: 8px; padding: 4px; box-shadow: 0 2px 8px alpha(#000000, 0.16); }}",
+        f"popover.menu modelbutton {{ {bare} border: none; border-radius: 4px; padding: 4px 10px; min-height: 0; min-width: 0; }}",
         # (:selected is the entry the keyboard is on; GTK's own theme paints it light grey with black text, whatever the palette)
         f"popover.menu modelbutton:hover, popover.menu modelbutton:focus, popover.menu modelbutton:selected "
         f"{{ background-color: {tint}; color: {text}; }}",
-        f"popover.menu separator {{ min-height: 1px; margin: 4px 2px; background-color: {line}; }}",
+        f"popover.menu separator {{ {bare} min-height: 1px; margin: 4px 2px; background-color: {line}; }}",
+        # the bar of a window that has one of its own (the About dialog) and its controls: flat buttons whose glyph is in the colour
+        # of the text. A theme may paint them as coloured dots and show the glyph under the pointer only, which left an empty box.
+        f"window.solid-csd {{ {bare} border: 1px solid {line}; border-radius: 0; }}",
+        f"headerbar {{ {bare} background-color: {colors['chrome']}; border: none; border-bottom: 1px solid {line}; "
+        f"border-radius: 0; min-height: 0; }}",
+        f"windowcontrols button {{ {bare} background-color: transparent; border: 1px solid transparent; border-radius: 4px; "
+        f"min-width: 20px; min-height: 20px; padding: 2px; margin: 0 2px; color: {colors['chrome_text']}; }}",
+        f"windowcontrols button:hover {{ background-color: {hover}; }}",
+        f"windowcontrols button:active {{ background-color: {pressed}; }}",
+        f"windowcontrols button image {{ {plain} opacity: 1; background-color: transparent; color: {colors['chrome_text']}; "
+        f"-gtk-icon-size: 16px; min-width: 16px; min-height: 16px; }}",
         "",
     ])
 
