@@ -46,6 +46,7 @@ class Layout:
         self._hidden: set = set()
         self._collapsed: set = set()
         self._top: Dict[str, str] = {}
+        self._came_from: Dict[str, Tuple[str, float]] = {}   # where a widget in a window was: its side and its place
         for widget in widgets:
             self.add(widget)
 
@@ -68,6 +69,7 @@ class Layout:
         for table in (self._widgets, self._side, self._rank):
             del table[name]
         self._hidden.discard(name)
+        self._came_from.pop(name, None)
         for side, top in list(self._top.items()):
             if top == name:
                 del self._top[side]
@@ -115,6 +117,10 @@ class Layout:
             return failed(f"side is one of {SIDES + (WINDOW,)}, not {side!r}")
         if not self.can_move(name) and side != self._side[name]:
             return failed(f"{name!r} is pinned to {self._side[name]!r}")
+        if side == WINDOW and self._side[name] != WINDOW:
+            self._came_from[name] = (self._side[name], self._rank[name])  # a window gives it back to this place
+        elif side != WINDOW:
+            self._came_from.pop(name, None)
         self._side[name] = side
         others = [other for other in self.on(side) if other != name]
         place = len(others) if index is None else max(0, min(index, len(others)))
@@ -124,6 +130,18 @@ class Layout:
         if side in SIDES and name not in self._hidden:
             self._top.setdefault(side, name)
         return side
+
+    def back(self, name: str) -> Union[str, Failure]:
+        """Takes a widget that is in a window back to the side it came from, to the place it had there among the widgets that
+        are there now (its default side and place when it does not know where it came from)."""
+        if name not in self._widgets:
+            return failed(f"there is no widget {name!r}")
+        if self._side[name] != WINDOW:
+            return failed(f"{name!r} is not in a window")
+        widget = self._widgets[name]
+        side, rank = self._came_from.pop(name, (widget.side, float(widget.order)))
+        index = sum(1 for other in self.on(side) if self._rank[other] < rank)
+        return self.move(name, side, index)
 
     def reorder(self, name: str, index: int) -> Union[str, Failure]:
         """Moves the widget within its side. A pinned widget can be reordered: it only stays on its side."""
@@ -206,6 +224,7 @@ class Layout:
         self._hidden.clear()
         self._collapsed.clear()
         self._top.clear()
+        self._came_from.clear()
 
     def snapshot(self) -> Dict[str, Any]:
         """The layout as plain data (JSON): where each widget is, which are hidden, which sides are collapsed."""

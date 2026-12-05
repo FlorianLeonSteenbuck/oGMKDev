@@ -208,7 +208,7 @@ class AnalysisMixin:
                  f"{os.path.relpath(item.file, self.folder)}:{item.line}:{item.column}", (item.file, item.line))
                 for item in found]
         self._set_problems(rows)
-        self.bottom.set_current_page(self.bottom.page_num(self.problems_view.get_parent()))
+        self.show_tool("problems")
         self.set_status(f"{len(rows)} inspection(s) in the folder")
 
     def _on_problem_activated(self, _view, path, _column) -> None:
@@ -294,14 +294,14 @@ class AnalysisMixin:
     def _build_index_view(self) -> None:
         """The Index tab of the bottom panel: the index as bars per project folder and per folder below it."""
         self.index_view = IndexView()
-        self.bottom.append_page(self.index_view, Gtk.Label(label="Index"))
+        self.add_tool("index", self.index_view)
 
     def show_index_view(self) -> None:
         """Tools > Show Index Overview: the Index tab, with the numbers of the index as it is now."""
         if not hasattr(self, "index_view"):
             self._build_index_view()
         self.refresh_index_view()
-        self.bottom.set_current_page(self.bottom.page_num(self.index_view))
+        self.show_tool("index")
 
     def refresh_index_view(self) -> None:
         if hasattr(self, "index_view"):
@@ -313,18 +313,18 @@ class AnalysisMixin:
         """The Resources tab: memory and threads of the IDE and of the running program, and the size of the index. It is
         refreshed every two seconds while the tab is shown."""
         self.resources_view = ResourcesView()
-        self.bottom.append_page(self.resources_view, Gtk.Label(label="Resources"))
+        self.add_tool("resources", self.resources_view)
         self._resources_source = GLib.timeout_add(2000, self._resources_tick)
 
     def _resources_tick(self) -> bool:
-        if self.bottom.get_current_page() == self.bottom.page_num(self.resources_view):
+        if self.tool_on_top("resources"):
             self.refresh_resources_view()
         return True
 
     def show_resources_view(self) -> None:
         """Tools > Show Resources: the Resources tab, with the numbers as they are now."""
         self.refresh_resources_view()
-        self.bottom.set_current_page(self.bottom.page_num(self.resources_view))
+        self.show_tool("resources")
 
     def refresh_resources_view(self) -> None:
         program = None
@@ -400,7 +400,7 @@ class AnalysisMixin:
                                                   (symbol.file, symbol.line) if symbol else None])
         self.hierarchy_view.expand_all()
         self.class_diagram.show(tree)
-        self.left.set_current_page(self.left.page_num(self.hierarchy_box))
+        self.show_tool("hierarchy")
         self.set_status(f"hierarchy of {name}")
 
     def _on_hierarchy_activated(self, _view, path, _column) -> None:
@@ -414,7 +414,7 @@ class AnalysisMixin:
         for symbol in symbols:
             where = f"{os.path.relpath(symbol.file, self.folder)}:{symbol.line}"
             self.search_store.append([where, f"{symbol.kind} {symbol.name}", symbol.file])
-        self.bottom.set_current_page(self.bottom.page_num(self.search_page))
+        self.show_tool("search")
         self.set_status(f"{len(symbols)} {title}")
 
     def go_to_definition(self) -> None:
@@ -455,7 +455,7 @@ class AnalysisMixin:
             lines = lines_of[path]
             text = lines[line - 1].strip() if 0 < line <= len(lines) else ""
             self.search_store.append([f"{os.path.relpath(path, self.folder)}:{line}", text[:200], path])
-        self.bottom.set_current_page(self.bottom.page_num(self.search_page))
+        self.show_tool("search")
         builder = getattr(self, "_index_builder", None)
         note = " (the index is still being built)" if builder is not None and builder.busy else ""
         self.set_status(f"{len(hits)} usage(s) of {name}{note}")

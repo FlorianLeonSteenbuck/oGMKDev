@@ -1,107 +1,177 @@
-"""Moving the tool panels of the frame. A tab of the left or the bottom panel can be dragged to the other panel, reordered inside
-its panel, or dragged out of the frame into a window of its own. The two tool panels share one drag group; the editor panes
-keep their own group, so a tool tab does not land among the editors. Closing a tool window gives its tabs back to the left
-panel, so no tool is lost with its window.
+"""The tool panels of the frame, on the widgets facade (``ogmkdev.manage.widgets``) and its GTK shell (``shell.py``).
+
+Every tool of the frame (Files, Run, Console, Problems, ...) is a widget of the layout: it has a name, sits on a side (left,
+bottom or right) or in a window of its own, can be hidden and shown again without losing its place, and the layout is kept
+between sessions. A part of the frame adds its tool with ``add_tool`` and brings it to the front with ``show_tool``; it never
+touches a notebook.
+
+The user moves a tab by dragging it to a side, to another place of its side, or out of the frame into a window; a side that
+has no tab bar (it is empty or closed) shows a strip to drop the tab on while a tab is dragged. The tab menu (right-click)
+and View > Tool Windows hide and show the tools, View > Panels the three sides. Closing a tool window gives its tabs back to
+the sides they came from.
 """
 
 from __future__ import annotations
 
+from typing import Optional
+
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
-TOOL_GROUP = "ogmkdev-tools"
-# the default panels and their tabs in the order they have: View > Restore Panels puts the tabs back in these places
-LEFT_TABS = ("Files", "Run", "Hierarchy")
-BOTTOM_TABS = ("Console", "Tests", "Variables", "Problems", "Search", "TODO", "Changes", "Preview", "Index", "Resources")
+from ..kit import Failure  # noqa: E402
+from ..kit.widgets import SIDES, WINDOW, Widget  # noqa: E402
 
-
-def _reorder_tabs(notebook: Gtk.Notebook, order) -> None:
-    """Puts the tabs named in order first, in that order; the other tabs keep their places after them."""
-    for index, title in enumerate(order):
-        for position in range(notebook.get_n_pages()):
-            page = notebook.get_nth_page(position)
-            if notebook.get_tab_label_text(page) == title:
-                notebook.reorder_child(page, index)
-                break
+# The tools of the frame: name -> (title of the tab, side it sits on by default, its place there). View > Restore Panels
+# puts every tool back to its side and place.
+TOOLS = {
+    "files": ("Files", "left", 10),
+    "run": ("Run", "left", 20),
+    "hierarchy": ("Hierarchy", "left", 30),
+    "structure": ("Structure", "left", 40),
+    "history": ("History", "left", 50),
+    "git": ("Git", "left", 60),
+    "console": ("Console", "bottom", 10),
+    "tests": ("Tests", "bottom", 20),
+    "variables": ("Variables", "bottom", 30),
+    "problems": ("Problems", "bottom", 40),
+    "search": ("Search", "bottom", 50),
+    "todo": ("TODO", "bottom", 60),
+    "changes": ("Changes", "bottom", 70),
+    "preview": ("Preview", "bottom", 80),
+    "index": ("Index", "bottom", 90),
+    "resources": ("Resources", "bottom", 100),
+}
+PANEL_TITLES = {"left": "Left Panel", "bottom": "Bottom Panel", "right": "Right Panel"}
+DEFAULT_LEFT_WIDTH = 380
+DEFAULT_EDITOR_HEIGHT = 600
 
 
 class DockMixin:
-    """The tool panels of the frame can be rearranged and torn out into windows."""
+    """The tool panels of the frame can be rearranged, hidden and torn out into windows."""
 
-    def _make_tools_movable(self, notebook: Gtk.Notebook) -> None:
-        notebook.set_group_name(TOOL_GROUP)
-        notebook.connect("create-window", self._tool_window_for)
-        notebook.connect("page-added", self._tool_tab_added)
-        for index in range(notebook.get_n_pages()):
-            self._tool_tab_added(notebook, notebook.get_nth_page(index), index)
+    # ------------------------------------------------------------------------------------------- the tools
 
-    def _tool_tab_added(self, notebook: Gtk.Notebook, child: Gtk.Widget, _index=None) -> None:
-        notebook.set_tab_reorderable(child, True)
-        notebook.set_tab_detachable(child, True)
+    def add_tool(self, name: str, page: Gtk.Widget, title: Optional[str] = None, side: Optional[str] = None,
+                 order: Optional[int] = None, pinned: bool = False) -> None:
+        """A tool of the frame: its page, shown as a tab on its side. The tools of the frame are in ``TOOLS``; a tool of an
+        extension gives its title, side and place."""
+        known = TOOLS.get(name)
+        title = title or (known[0] if known else name.capitalize())
+        side = side or (known[1] if known else "bottom")
+        order = order if order is not None else (known[2] if known else 1000)
+        self.shell.add(name, title, page)
+        added = self.widgets.register(Widget(name, title, side, pinned=pinned, order=order))
+        if isinstance(added, Failure):
+            raise ValueError(str(added))
+        self._add_tool_action(name)
+        self._sync_tool_menu()
 
-    def _tool_window_for(self, _notebook: Gtk.Notebook, _page: Gtk.Widget) -> Gtk.Notebook:
-        """A tab dragged out of the frame: a window of its own holds a notebook of the same group, which takes the tab."""
-        if not hasattr(self, "_tool_windows"):
-            self._tool_windows = []
-        holder = Gtk.Notebook()
-        holder.set_scrollable(True)
-        window = Gtk.Window(title="ogmkdev tools", default_width=520, default_height=360)
-        window.set_child(holder)
-        self._make_tools_movable(holder)
-        window.connect("close-request", self._tool_window_closed, holder)
-        self._tool_windows.append(window)
-        holder.connect("page-added", lambda *_: window.present())  # shown with its tab, not as an empty notebook
-        return holder
+    def show_tool(self, name: str) -> None:
+        """Brings a tool to the front: it is shown if it was hidden, its side opens, its tab is the one on top (a tool in a
+        window of its own comes to the front of its window)."""
+        self.widgets.show(name)
+        if self.widgets.layout.side_of(name) == WINDOW:
+            self.shell.reveal(name)
 
-    def _tool_window_closed(self, window: Gtk.Window, holder: Gtk.Notebook) -> bool:
-        self._give_back_tabs(holder)
-        if window in getattr(self, "_tool_windows", []):
-            self._tool_windows.remove(window)
-        return False  # the window closes
+    def hide_tool(self, name: str) -> bool:
+        return self.widgets.hide(name)
 
-    def _give_back_tabs(self, holder: Gtk.Notebook) -> None:
-        """Moves every tab of a tool window back into the left panel."""
-        while holder.get_n_pages() > 0:
-            page = holder.get_nth_page(0)
-            title = holder.get_tab_label_text(page) or "Tool"
-            holder.remove_page(0)
-            self.left.append_page(page, Gtk.Label(label=title))
+    def toggle_tool(self, name: str) -> bool:
+        """Hides a tool that is shown and shows a hidden one; whether it is shown now."""
+        shown = self.widgets.toggle(name)
+        if shown and self.widgets.layout.side_of(name) == WINDOW:
+            self.shell.reveal(name)
+        return shown
+
+    def tool_on_top(self, name: str) -> bool:
+        """Whether the tool is what the user sees now: its tab is the one on top and its side is open."""
+        return self.shell.is_on_top(name)
+
+    # ----------------------------------------------------------------------------------------------- actions
+
+    def _install_tool_actions(self) -> None:
+        """The actions of the tab menu, and the toggles of the three sides in View > Panels."""
+        hide = Gio.SimpleAction.new("tool-hide", GLib.VariantType.new("s"))
+        hide.connect("activate", lambda _a, parameter: self.hide_tool(parameter.get_string()))
+        self.add_action(hide)
+        move = Gio.SimpleAction.new("tool-move", GLib.VariantType.new("s"))
+        move.connect("activate", lambda _a, parameter: self._move_tool(*parameter.get_string().split("|", 1)))
+        self.add_action(move)
+        self._panel_actions = {}
+        for side in SIDES:
+            action = Gio.SimpleAction.new_stateful(f"panel-{side}", None, GLib.Variant.new_boolean(False))
+            action.connect("activate", lambda _a, _p, s=side: self.widgets.toggle_side(s))
+            self.add_action(action)
+            self._panel_actions[side] = action
+        self._tool_actions = {}
+        self._tool_menu = Gio.Menu()
+        self._tool_menu_shape = None
+
+    def _add_tool_action(self, name: str) -> None:
+        action = Gio.SimpleAction.new_stateful(f"tool-{name}", None, GLib.Variant.new_boolean(True))
+        action.connect("activate", lambda _a, _p, n=name: self.toggle_tool(n))
+        self.add_action(action)
+        self._tool_actions[name] = action
+
+    def _move_tool(self, name: str, side: str) -> None:
+        moved = self.widgets.place(name, side)
+        if isinstance(moved, Failure):
+            self.set_status(str(moved))
+
+    def _tool_items(self, submenu: Gio.Menu) -> None:
+        """The View menu: a check item for each tool, grouped by side, and one for each side."""
+        tools = Gio.Menu()
+        tools.append_submenu("Tool Windows", self._tool_menu)
+        submenu.append_section(None, tools)
+        panels = Gio.Menu()
+        for side in SIDES:
+            panels.append(PANEL_TITLES[side], f"win.panel-{side}")
+        submenu.append_section(None, panels)
+
+    def _sync_tool_menu(self) -> None:
+        """The items of View > Tool Windows follow the tools and the sides they are on (rebuilt only when that changes)."""
+        layout = self.widgets.layout
+        shape = tuple((side, name) for side in SIDES + (WINDOW,) for name in layout.on(side))
+        if shape == self._tool_menu_shape:
+            return
+        self._tool_menu_shape = shape
+        self._tool_menu.remove_all()
+        for side in SIDES + (WINDOW,):
+            names = layout.on(side)
+            if not names:
+                continue
+            section = Gio.Menu()
+            for name in names:
+                section.append(layout.widget(name).title, f"win.tool-{name}")
+            label = "Windows" if side == WINDOW else f"{side.capitalize()}"
+            self._tool_menu.append_section(label, section)
+
+    def _sync_tool_actions(self, layout) -> None:
+        """The marks of the View menu follow the layout (a tool that is shown, a side that is open)."""
+        if not hasattr(self, "_tool_actions"):
+            return
+        for name, action in self._tool_actions.items():
+            action.set_state(GLib.Variant.new_boolean(layout.is_shown(name)))
+        for side, action in self._panel_actions.items():
+            action.set_state(GLib.Variant.new_boolean(layout.side_is_open(side)))
+        self._sync_tool_menu()
+
+    # ------------------------------------------------------------------------------------------ the panels
 
     def restore_panels(self) -> None:
-        """View > Restore Panels: every tool tab goes back to its default panel and place, the tool windows close, and the
-        dividers of the frame return to their default positions. The layout the user made is not kept."""
-        for window in list(getattr(self, "_tool_windows", [])):
-            holder = window.get_child()
-            if isinstance(holder, Gtk.Notebook):
-                self._give_back_tabs(holder)
-            window.destroy()
-        self._tool_windows = []
-        found = []
-        for notebook in (self.left, self.bottom):
-            while notebook.get_n_pages() > 0:
-                page = notebook.get_nth_page(0)
-                found.append((notebook.get_tab_label_text(page) or "", page))
-                notebook.remove_page(0)
-        for title, page in found:
-            target = self.left if title in LEFT_TABS else self.bottom
-            target.append_page(page, Gtk.Label(label=title))
-        _reorder_tabs(self.left, LEFT_TABS)
-        _reorder_tabs(self.bottom, BOTTOM_TABS)
-        self.left.set_current_page(0)
-        self.bottom.set_current_page(0)
-        if getattr(self, "right_paned", None) is not None:
-            self.right_paned.set_position(600)
-        if getattr(self, "main_paned", None) is not None:
-            self.main_paned.set_position(380)
+        """View > Restore Panels: every tool goes back to its default side and place, all are shown, the tool windows close,
+        and the dividers of the frame return to their default positions. The layout the user made is not kept."""
+        self.shell.close_windows()
+        self.widgets.reset()
+        for paned, position in ((getattr(self, "right_paned", None), DEFAULT_EDITOR_HEIGHT),
+                                (getattr(self, "main_paned", None), DEFAULT_LEFT_WIDTH)):
+            if paned is not None:
+                paned.set_position(position)
         self.set_status("panels restored to the default layout")
 
     def _return_tool_tabs(self) -> None:
-        """The frame closes: the tool windows give their tabs back and close."""
-        for window in list(getattr(self, "_tool_windows", [])):
-            holder = window.get_child()
-            if isinstance(holder, Gtk.Notebook):
-                self._give_back_tabs(holder)
-            window.destroy()
-        self._tool_windows = []
+        """The frame closes: the tool windows give their tabs back and close, and the layout is kept."""
+        self.shell.close_windows()
+        self.widgets.save()

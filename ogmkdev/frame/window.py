@@ -38,7 +38,9 @@ from .debugging import DebugMixin  # noqa: E402
 from .structure import StructureMixin  # noqa: E402
 from .preview import PreviewMixin  # noqa: E402
 from .testview import TestsMixin  # noqa: E402
-from .dock import DockMixin  # noqa: E402
+from .dock import DEFAULT_EDITOR_HEIGHT, DEFAULT_LEFT_WIDTH, DockMixin  # noqa: E402
+from .shell import GtkShell  # noqa: E402
+from ogmkdev.manage import Manage  # noqa: E402
 
 HIDDEN_NAMES = {".git", "node_modules", "__pycache__"}
 LOOSE_LABEL = "Loose files"  # the tree entry for open files the tree does not show
@@ -106,6 +108,14 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.set_icon_name(APP_ICON)
         self.add_css_class("ogmkdev-frame")
         self.folder = os.path.abspath(folder)
+        self.shell = GtkShell()  # the three tool sides and the tool windows; the widgets facade shows its layout in it
+        self.manage = Manage(self.folder, shell=self.shell)
+        self.widgets = self.manage.widgets
+        self.shell.bind(self.widgets)
+        self.shell.after_render = self._sync_tool_actions
+        self.shell.actions = self
+        self.widgets.load()  # the layout of the last session: the tools take their places as they register
+        self.left, self.bottom, self.right = (self.shell.notebooks[side] for side in ("left", "bottom", "right"))
         self.project_folders = [self.folder]  # the folders of the workspace (File > Add Folder)
         self.task_progress = Progress()  # the background task the status bar shows
         self._startup_notice = self._restore_project()  # the folders attached when the project was open last
@@ -120,6 +130,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.area = EditorArea(self)
         self.set_default_size(1500, 900)
         self._install_actions()
+        self._install_tool_actions()
         self._install_recent_actions()
         self._install_theme_actions()
         self._install_context_menu()
@@ -130,23 +141,43 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         root.append(self._menubar(app))
         root.append(self._toolbar())
 
-        right = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
-        right.set_start_child(self.area.root)
-        right.set_resize_start_child(True)
-        right.set_end_child(self._bottom())
-        right.set_resize_end_child(False)
-        right.set_position(600)
-        self.right_paned = right  # the dividers of the frame: View > Restore Panels puts them back
+        # the editors in the middle, the tool sides around them: bottom under the editors, right next to them, left of both
+        centre = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+        centre.set_start_child(self.area.root)
+        centre.set_resize_start_child(True)
+        centre.set_end_child(self.bottom)
+        centre.set_resize_end_child(False)
+        centre.set_position(DEFAULT_EDITOR_HEIGHT)
+        self.right_paned = centre  # the dividers of the frame: View > Restore Panels puts them back
+
+        outer = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        outer.set_start_child(centre)
+        outer.set_resize_start_child(True)
+        outer.set_shrink_start_child(False)
+        outer.set_end_child(self.right)
+        outer.set_resize_end_child(False)
+        outer.set_shrink_end_child(False)
+        self.outer_paned = outer
 
         main = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        main.set_start_child(self._left())
+        main.set_start_child(self.left)
         main.set_resize_start_child(False)
         main.set_shrink_start_child(False)
-        main.set_position(380)
+        main.set_position(DEFAULT_LEFT_WIDTH)
         self.main_paned = main
-        main.set_end_child(right)
+        main.set_end_child(outer)
         main.set_vexpand(True)
-        root.append(main)
+        self.shell.paneds = {"left": main, "bottom": centre, "right": outer}
+        # while a tab of a tool is dragged, the sides that have no tab bar show a strip to drop it on
+        overlay = Gtk.Overlay()
+        overlay.set_child(main)
+        overlay.set_vexpand(True)
+        for zone in self.shell.zones.values():
+            overlay.add_overlay(zone)
+        self.shell.watch_drags(overlay)
+        self._build_files()
+        self._build_console()
+        root.append(overlay)
 
         self.find_entry = Gtk.SearchEntry(placeholder_text="Find in files (Enter)")
         self.find_entry.connect("activate", lambda *_: self.search_in_files())
@@ -208,7 +239,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._build_resources_view()
 
     def show_run_tab(self) -> None:
-        self.left.set_current_page(self.left.page_num(self.run_box))
+        self.show_tool("run")
 
     # ------------------------------------------------------------ panes
 
@@ -239,6 +270,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         for title, entries in MENUS:
             submenu = self._menu_model(entries, app)
             if title == "View":
+                self._tool_items(submenu)
                 self._theme_items(submenu)
             menu.append_submenu(title, submenu)
         return Gtk.PopoverMenuBar.new_from_model(menu)
@@ -416,7 +448,8 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
 
     # ------------------------------------------------------- Files tree
 
-    def _left(self) -> Gtk.Widget:
+    def _build_files(self) -> None:
+        """The Files tool: the tree of the workspace folders."""
         # name, absolute path ("" for a placeholder), icon, colour of the folder's role (None: no colour)
         self.tree_store = Gtk.TreeStore(str, str, str, str)
         self.tree = Gtk.TreeView(model=self.tree_store)
@@ -429,11 +462,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         scroller.set_child(self.tree)
         scroller.set_vexpand(True)
         self.files_page = scroller
-        self.left = Gtk.Notebook()
-        self.left.set_scrollable(True)  # tabs scroll: the panel does not grow with its tab labels
-        self._make_tools_movable(self.left)  # its tabs go to the bottom panel, or out into a window
-        self.left.append_page(scroller, Gtk.Label(label="Files"))
-        return self.left
+        self.add_tool("files", scroller)
 
     def _populate_tree(self) -> None:
         for folder in self.workspace.folders:
@@ -534,7 +563,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
             self.set_status("no file to show in the Files tree")
             return
         if self.reveal_in_tree(path) or self._reveal_loose(path):
-            self.left.set_current_page(self.left.page_num(self.files_page))
+            self.show_tool("files")
             self.set_status(f"shown in Files: {path}")
         else:
             self.set_status(f"{path} is not in the workspace folders")
@@ -758,18 +787,15 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
 
     # ------------------------------------------------------ bottom panel
 
-    def _bottom(self) -> Gtk.Widget:
+    def _build_console(self) -> None:
+        """The Console tool, and the Tests tool beside it (both are part of the default panels)."""
         self.console = Gtk.TextView(editable=False, monospace=True)
         self.console.set_cursor_visible(False)
         self.console_buffer = self.console.get_buffer()
         scroller = Gtk.ScrolledWindow()
         scroller.set_child(self.console)
-        self.bottom = Gtk.Notebook()
-        self._make_tools_movable(self.bottom)  # its tabs go to the left panel, or out into a window
-        self.bottom.append_page(scroller, Gtk.Label(label="Console"))
-        self.bottom.set_size_request(-1, 160)
-        self._build_tests()  # the Tests tab is part of the default panels, like Console
-        return self.bottom
+        self.add_tool("console", scroller)
+        self._build_tests()
 
     def log(self, text: str) -> None:
         self.console_buffer.insert(self.console_buffer.get_end_iter(), text + "\n")
@@ -828,7 +854,16 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.stop_services()  # a background service of the Run tab does not outlive the frame
         self.shutdown_background()  # the index build ends with the window: no build starts afterwards
         self._return_tool_tabs()  # the tabs that were torn out of the frame come back before it closes
+        self._close_dialogs()
         return False
+
+    def _close_dialogs(self) -> None:
+        """The dialogs of this frame (settings, run configurations, linked projects, searches, About) close with it. GTK does
+        not close a transient window with its parent, and a modal dialog that outlived its frame would block the input of
+        every other window of the program."""
+        for window in list(Gtk.Window.get_toplevels()):
+            if window is not self and window.get_transient_for() is self:
+                window.destroy()
 
     def _autosave_tick(self, info, path: Optional[str]) -> None:
         """Saves the focused file once it has been modified for AUTOSAVE_SECONDS (the status is polled)."""

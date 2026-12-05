@@ -39,14 +39,14 @@ def _text_view() -> Gtk.TextView:
 
 
 class PanelsMixin:
-    """Methods of the frame window; the window provides ``left``, ``bottom``, ``workspace``, ``open_file``."""
+    """Methods of the frame window; the window provides ``add_tool``, ``show_tool``, ``workspace``, ``open_file``."""
 
     # ------------------------------------------------------------- Git
 
     def show_git(self) -> None:
         if not hasattr(self, "git_store"):
             self._build_git()
-        self.left.set_current_page(self.left.page_num(self.git_box))
+        self.show_tool("git")
         self.refresh_git()
 
     def _build_git(self) -> None:
@@ -74,7 +74,7 @@ class PanelsMixin:
         self.git_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.git_box.append(grid)
         self.git_box.append(paned)
-        self.left.append_page(self.git_box, Gtk.Label(label="Git"))
+        self.add_tool("git", self.git_box)
         self.git_all: list = []
 
     def refresh_git(self) -> None:
@@ -207,7 +207,7 @@ class PanelsMixin:
         if not hasattr(self, "todo_store"):
             self._build_todos()
         self.refresh_todos()
-        self.bottom.set_current_page(self.bottom.page_num(self.todo_box))
+        self.show_tool("todo")
 
     def _build_todos(self) -> None:
         self.todo_store = Gtk.ListStore(str, str, str, str, object)  # priority, keyword, where, text, Todo
@@ -216,7 +216,7 @@ class PanelsMixin:
             self.todo_view.append_column(Gtk.TreeViewColumn(heading, Gtk.CellRendererText(), text=index))
         self.todo_view.connect("row-activated", self._on_todo_activated)
         self.todo_box = _scrolled(self.todo_view)
-        self.bottom.append_page(self.todo_box, Gtk.Label(label="TODO"))
+        self.add_tool("todo", self.todo_box)
 
     def _keywords(self) -> list:
         store = SettingsStore(self.folder)

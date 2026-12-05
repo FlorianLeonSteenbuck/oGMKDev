@@ -109,6 +109,45 @@ class WidgetLayoutTests(unittest.TestCase):
         self.assertEqual(("tests",), layout.on("window"))
         self.assertNotIn("tests", layout.on("bottom"))
 
+    def test_a_widget_in_a_window_goes_back_to_its_side_and_its_place(self):
+        layout = sample()
+        layout.move("problems", "window")
+        layout.move("console", "right")        # the others have moved on meanwhile
+        self.assertEqual("bottom", layout.back("problems"))
+        self.assertEqual(("problems", "tests"), layout.on("bottom"))
+        layout = sample()
+        layout.move("problems", "window")
+        layout.move("run", "bottom", 0)        # a widget came to the front meanwhile: it keeps its place after Console
+        layout.back("problems")
+        self.assertEqual(("run", "console", "problems", "tests"), layout.on("bottom"))
+
+    def test_a_widget_that_came_from_the_right_goes_back_to_the_right(self):
+        layout = sample()
+        layout.move("run", "right")
+        layout.move("run", "window")
+        self.assertEqual("right", layout.back("run"))
+        self.assertEqual(("run",), layout.on("right"))
+
+    def test_a_widget_that_does_not_know_where_it_came_from_goes_to_its_default_side(self):
+        layout = sample()
+        layout.restore({"sides": {"window": ["tests"]}})  # (restore sends windowed widgets to their default side)
+        layout._side["tests"] = "window"                  # a widget put in a window by hand, with no past
+        layout._came_from.clear()
+        self.assertEqual("bottom", layout.back("tests"))
+        self.assertEqual(("console", "problems", "tests"), layout.on("bottom"))
+
+    def test_only_a_widget_in_a_window_goes_back(self):
+        layout = sample()
+        self.assertIsInstance(layout.back("tests"), Failure)
+        self.assertIsInstance(layout.back("nothing"), Failure)
+
+    def test_moving_a_widget_to_a_side_forgets_where_it_came_from(self):
+        layout = sample()
+        layout.move("tests", "window")
+        layout.move("tests", "right")
+        layout.move("tests", "window")
+        self.assertEqual("right", layout.back("tests"))
+
     def test_reset_puts_everything_back(self):
         layout = sample()
         layout.move("run", "right")

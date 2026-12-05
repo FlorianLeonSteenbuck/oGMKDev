@@ -54,7 +54,7 @@ class ToolsMixin:
         paned.set_vexpand(True)
         box.append(paned)
         self.hierarchy_box = box
-        self.left.append_page(box, Gtk.Label(label="Hierarchy"))
+        self.add_tool("hierarchy", box)
 
     # ------------------------------------------------------------ Changes
 
@@ -62,12 +62,12 @@ class ToolsMixin:
         self.changes_view = _text_view()
         self.changes_view.set_editable(False)
         self.changes_page = _scrolled(self.changes_view)
-        self.bottom.append_page(self.changes_page, Gtk.Label(label="Changes"))
+        self.add_tool("changes", self.changes_page)
         self._change_path: Optional[str] = None
         self._change_key = None
 
     def show_changes(self) -> None:
-        self.bottom.set_current_page(self.bottom.page_num(self.changes_page))
+        self.show_tool("changes")
 
     def _follow_changes(self, info, path: Optional[str]) -> None:
         """The changes of the focused file since it was saved: stripes in the gutter of its Howl editor, and the
@@ -132,7 +132,7 @@ class ToolsMixin:
         self.history_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.history_box.append(buttons)
         self.history_box.append(paned)
-        self.left.append_page(self.history_box, Gtk.Label(label="History"))
+        self.add_tool("history", self.history_box)
 
     def organize_imports(self) -> None:
         """Edit > Organize Imports: the use statements of the open PHP file are merged, sorted and the unused
@@ -268,7 +268,7 @@ class ToolsMixin:
         """Edit > Local History: the History tab of the left panel, with the revisions of the open file."""
         self._history_path = self.area.current_path()
         self.refresh_history()
-        self.left.set_current_page(self.left.page_num(self.history_box))
+        self.show_tool("history")
 
     def export_history_patch(self) -> None:
         """Edit > Export History as Patch: every revision of the open file's local history, as one patch."""
@@ -331,7 +331,7 @@ class ToolsMixin:
         self.variables_store, self.variables_view = _list(("Kind", "Name", "Value"))
         box.append(row)
         box.append(_scrolled(self.variables_view))
-        self.bottom.append_page(box, Gtk.Label(label="Variables"))
+        self.add_tool("variables", box)
 
     def _on_watch_activate(self, entry: Gtk.Entry) -> None:
         expression = entry.get_text().strip()
@@ -351,13 +351,13 @@ class ToolsMixin:
     def _build_problems(self) -> None:
         self.problems_store, self.problems_view = _list(("Severity", "Message", "Where"))
         self.problems_view.connect("row-activated", self._on_problem_activated)
-        self.bottom.append_page(_scrolled(self.problems_view), Gtk.Label(label="Problems"))
+        self.add_tool("problems", _scrolled(self.problems_view))
 
     def _build_search(self) -> None:
         self.search_store, self.search_view = _list(("Where", "Text"))
         self.search_view.connect("row-activated", self._on_search_activated)
         self.search_page = _scrolled(self.search_view)
-        self.bottom.append_page(self.search_page, Gtk.Label(label="Search"))
+        self.add_tool("search", self.search_page)
 
     def search_in_files(self, text: Optional[str] = None) -> None:
         term = (text if text is not None else self.find_entry.get_text()).strip()
@@ -379,7 +379,7 @@ class ToolsMixin:
                     if found <= MAX_RESULTS:
                         where = f"{os.path.relpath(path, self.folder)}:{number}"
                         self.search_store.append([where, line.strip()[:200], path])
-        self.bottom.set_current_page(self.bottom.page_num(self.search_page))
+        self.show_tool("search")
         self.set_status(f"{found} match(es) for {term!r}")
 
     def _on_search_activated(self, _view, path, _column) -> None:

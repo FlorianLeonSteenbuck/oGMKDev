@@ -62,6 +62,25 @@ class WidgetsTests(unittest.TestCase):
         self.assertEqual(("problems", "tests"), self.shell.last["sides"]["bottom"])
         self.assertEqual("problems", self.shell.last["top"]["bottom"])
 
+    def test_showing_what_is_on_top_already_changes_nothing(self):
+        renders = len(self.shell.renders)
+        self.assertFalse(self.widgets.show("problems"))   # it was not hidden
+        self.assertEqual(renders, len(self.shell.renders))
+
+    def test_showing_another_tab_on_top_renders_but_does_not_write_the_layout(self):
+        saves = []
+        self.widgets.autosave = True
+        self.widgets.save = lambda: saves.append(True)
+        renders = len(self.shell.renders)
+        self.widgets.show("tests")
+        self.assertEqual(renders + 1, len(self.shell.renders))
+        self.assertEqual("tests", self.shell.last["top"]["bottom"])
+        self.assertEqual([], saves, "which tab is on top is not worth a write")
+        self.widgets.hide("tests")
+        self.assertEqual([True], saves)
+        self.widgets.show("tests")   # it was hidden: that is a change of the layout
+        self.assertEqual([True, True], saves)
+
     def test_a_side_with_everything_hidden_closes_and_opens_again_with_show(self):
         self.widgets.hide("problems")
         self.widgets.hide("tests")
@@ -125,6 +144,103 @@ class WidgetsTests(unittest.TestCase):
         self.assertIsInstance(self.widgets.observe("files", "bottom"), Failure)
         self.assertEqual(renders + 1, len(self.shell.renders))
         self.assertEqual(("files", "outline"), self.shell.last["sides"]["left"])
+
+    def test_a_drop_counts_the_places_among_the_tabs_that_are_shown(self):
+        # the tab bar knows the shown tabs only: with "problems" hidden the bottom bar has "tests" alone
+        self.widgets.hide("problems")
+        extra = Widget("git", "Git", "bottom", order=30)
+        self.widgets.register(extra)
+        # a left tab is dropped before the first shown tab of the bottom bar ("tests"): behind the hidden "problems"
+        self.assertEqual("bottom", self.widgets.observe("outline", "bottom", 0, among_shown=True))
+        self.assertEqual(("problems", "outline", "tests", "git"), self.widgets.layout.on("bottom"))
+        self.assertEqual(("outline", "tests", "git"), self.widgets.layout.shown_on("bottom"))
+
+    def test_a_drop_behind_the_last_shown_tab_goes_to_the_end(self):
+        self.widgets.hide("tests")
+        self.assertEqual("bottom", self.widgets.observe("outline", "bottom", 1, among_shown=True))
+        self.assertEqual(("problems", "tests", "outline"), self.widgets.layout.on("bottom"))
+        self.assertEqual(("problems", "outline"), self.widgets.layout.shown_on("bottom"))
+
+    def test_a_drop_on_a_side_without_tabs_is_the_first_place(self):
+        self.assertEqual("right", self.widgets.observe("tests", "right", 0, among_shown=True))
+        self.assertEqual(("tests",), self.widgets.layout.on("right"))
+
+    def test_without_among_shown_the_index_is_the_place_in_the_whole_order(self):
+        self.widgets.hide("problems")
+        self.widgets.observe("outline", "bottom", 1)
+        self.assertEqual(("problems", "outline", "tests"), self.widgets.layout.on("bottom"))
+
+    def test_a_drop_on_a_collapsed_side_opens_it_and_shows_the_dropped_tab(self):
+        self.widgets.collapse("bottom")
+        self.assertFalse(self.widgets.layout.side_is_open("bottom"))
+        self.widgets.observe("outline", "bottom", 0, among_shown=True)
+        self.assertTrue(self.widgets.layout.side_is_open("bottom"))
+        self.assertEqual("outline", self.widgets.layout.top_of("bottom"))
+
+    def test_a_drop_on_a_side_without_tabs_shows_the_dropped_tab_there(self):
+        self.widgets.observe("tests", "right", 0, among_shown=True)
+        self.assertTrue(self.widgets.layout.side_is_open("right"))
+        self.assertEqual("tests", self.widgets.layout.top_of("right"))
+        self.assertEqual("problems", self.widgets.layout.top_of("bottom"))
+
+    def test_a_drop_is_kept_for_the_next_session_but_does_not_render(self):
+        renders = len(self.shell.renders)
+        self.widgets.observe("tests", "right", 0, among_shown=True)
+        self.assertEqual(renders, len(self.shell.renders))
+
+    def test_place_moves_opens_the_side_and_shows_the_widget_on_top_with_one_render(self):
+        self.widgets.collapse("right")
+        renders = len(self.shell.renders)
+        self.assertEqual("right", self.widgets.place("tests", "right"))
+        self.assertEqual(renders + 1, len(self.shell.renders))
+        self.assertEqual(("tests",), self.shell.last["sides"]["right"])
+        self.assertTrue(self.shell.last["open"]["right"])
+        self.assertEqual("tests", self.shell.last["top"]["right"])
+
+    def test_place_shows_a_hidden_widget(self):
+        self.widgets.hide("tests")
+        self.widgets.place("tests", "right")
+        self.assertTrue(self.widgets.is_shown("tests"))
+
+    def test_place_does_not_move_a_pinned_widget(self):
+        renders = len(self.shell.renders)
+        self.assertIsInstance(self.widgets.place("files", "right"), Failure)
+        self.assertEqual("left", self.widgets.layout.side_of("files"))
+        self.assertEqual(renders, len(self.shell.renders))
+
+    def test_place_into_a_window_does_not_open_a_side(self):
+        self.assertEqual("window", self.widgets.place("tests", "window"))
+        self.assertEqual("window", self.widgets.layout.side_of("tests"))
+
+    def test_a_tab_the_user_selected_is_on_top_without_rendering_or_saving(self):
+        renders = len(self.shell.renders)
+        self.assertTrue(self.widgets.observe_select("tests"))
+        self.assertEqual("tests", self.widgets.layout.top_of("bottom"))
+        self.assertEqual(renders, len(self.shell.renders))
+        self.widgets.hide("tests")
+        self.assertFalse(self.widgets.observe_select("tests"), "a hidden widget has no tab to select")
+        self.assertFalse(self.widgets.observe_select("nothing"))
+
+    def test_back_returns_a_widget_in_a_window_to_its_place_and_shows_it_on_top(self):
+        self.widgets.move("problems", "window")
+        self.assertEqual(("tests",), self.shell.last["sides"]["bottom"])
+        renders = len(self.shell.renders)
+        self.assertEqual("bottom", self.widgets.back("problems"))
+        self.assertEqual(renders + 1, len(self.shell.renders))
+        self.assertEqual(("problems", "tests"), self.shell.last["sides"]["bottom"])
+        self.assertEqual("problems", self.shell.last["top"]["bottom"])
+
+    def test_back_opens_the_side_it_returns_to(self):
+        self.widgets.move("tests", "window")
+        self.widgets.hide("problems")
+        self.assertFalse(self.shell.last["open"]["bottom"])
+        self.widgets.back("tests")
+        self.assertTrue(self.shell.last["open"]["bottom"])
+
+    def test_back_refuses_a_widget_that_is_not_in_a_window(self):
+        renders = len(self.shell.renders)
+        self.assertIsInstance(self.widgets.back("tests"), Failure)
+        self.assertEqual(renders, len(self.shell.renders))
 
     def test_a_widget_can_be_torn_out_into_a_window_and_taken_back(self):
         self.assertEqual("window", self.widgets.move("tests", "window"))

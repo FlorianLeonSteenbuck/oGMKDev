@@ -127,3 +127,59 @@ class FrameTestCase(unittest.TestCase):
         frame.open_file(path)
         self.assertTrue(pump_until(lambda: (frame.editors.status() or {}).get("path") == path, timeout=10),
                         f"{path} is not the current editor")
+
+
+def x11_origin(frame):
+    """(xid, x, y) of the window of a frame on the X server (the tests run on Xvfb, where no window manager moves it), or None."""
+    import subprocess
+
+    try:
+        gi.require_version("GdkX11", "4.0")
+        from gi.repository import GdkX11
+
+        xid = GdkX11.X11Surface.get_xid(frame.get_surface())
+    except (ImportError, ValueError, AttributeError, TypeError):
+        return None
+    shown = subprocess.run(["xdotool", "getwindowgeometry", "--shell", str(xid)], capture_output=True, text=True).stdout
+    values = dict(line.split("=") for line in shown.split() if "=" in line)
+    if "X" not in values or "Y" not in values:
+        return None
+    return xid, int(values["X"]), int(values["Y"])
+
+
+def center_in(widget, frame):
+    """The middle of a widget in the coordinates of the frame's window."""
+    found, bounds = widget.compute_bounds(frame)
+    assert found, "the widget is not inside the frame"
+    return int(bounds.get_x() + bounds.get_width() / 2), int(bounds.get_y() + bounds.get_height() / 2)
+
+
+def drag_with_mouse(frame, start, end, while_dragging=None, steps=25) -> bool:
+    """A real drag with the mouse: presses at ``start`` (coordinates in the frame), moves to ``end`` in small steps, calls
+    ``while_dragging`` with the pointer still down, and releases. False when there is no X window or no xdotool to do it with."""
+    import subprocess
+
+    origin = x11_origin(frame)
+    if origin is None:
+        return False
+    xid, left, top = origin
+
+    def xdotool(*args):
+        subprocess.run(["xdotool", *map(str, args)], check=False)
+
+    xdotool("windowfocus", xid)
+    pump_until(lambda: False, timeout=0.3)
+    xdotool("mousemove", left + start[0], top + start[1])
+    pump_until(lambda: False, timeout=0.2)
+    xdotool("mousedown", 1)
+    pump_until(lambda: False, timeout=0.2)
+    for step in range(1, steps + 1):
+        xdotool("mousemove", left + start[0] + (end[0] - start[0]) * step // steps,
+                top + start[1] + (end[1] - start[1]) * step // steps)
+        pump_until(lambda: False, timeout=0.04)
+    pump_until(lambda: False, timeout=0.3)
+    if while_dragging is not None:
+        while_dragging()
+    xdotool("mouseup", 1)
+    pump_until(lambda: False, timeout=0.8)
+    return True

@@ -74,7 +74,7 @@ class PreviewMixin:
         self.preview_stack.set_vexpand(True)
         box.append(self.preview_stack)
         self.preview_box = box
-        self.bottom.append_page(box, Gtk.Label(label="Preview"))
+        self.add_tool("preview", box)
 
     # ------------------------------------------------------------ showing
 
@@ -83,18 +83,18 @@ class PreviewMixin:
         self._preview_pin = None
         self._preview_key = None
         self._refresh_preview()
-        self.bottom.set_current_page(self.bottom.page_num(self.preview_box))
+        self.show_tool("preview")
 
     def preview_image(self, path: str) -> None:
         """An image the project tree opened: the Preview page shows it, and the focused editor stays as it is."""
         self._preview_pin = (path, self.area.current_path())
         self._preview_key = None
         self._refresh_preview()
-        self.bottom.set_current_page(self.bottom.page_num(self.preview_box))
+        self.show_tool("preview")
 
     def _follow_preview(self) -> None:
         """Called on every poll: while the page is shown, it follows the file and its saves."""
-        if self.bottom.get_current_page() == self.bottom.page_num(self.preview_box):
+        if self.tool_on_top("preview"):
             self._refresh_preview()
 
     def _preview_path(self) -> Optional[str]:

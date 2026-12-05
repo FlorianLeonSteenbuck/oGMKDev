@@ -49,7 +49,7 @@ class TestsMixin:
     def show_tests(self) -> None:
         if not hasattr(self, "tests_box"):
             self._build_tests()
-        self.bottom.set_current_page(self.bottom.page_num(self.tests_box))
+        self.show_tool("tests")
 
     def run_tests(self) -> None:
         """Runs every runner of the project folder, each as a service of its own; they run side by side."""
@@ -245,4 +245,4 @@ class TestsMixin:
         self.tests_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.tests_box.append(bar)
         self.tests_box.append(paned)
-        self.bottom.append_page(self.tests_box, Gtk.Label(label="Tests"))
+        self.add_tool("tests", self.tests_box)

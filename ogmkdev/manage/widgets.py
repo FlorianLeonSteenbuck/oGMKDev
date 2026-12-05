@@ -46,10 +46,10 @@ class Widgets:
         if self.shell is not None:
             self.shell.render(self.layout)
 
-    def _changed(self, render: bool = True) -> None:
+    def _changed(self, render: bool = True, save: bool = True) -> None:
         if render:
             self._render()
-        if self.autosave:
+        if save and self.autosave:
             self.save()
 
     # ------------------------------------------------------------------------------------------- the widgets
@@ -82,11 +82,16 @@ class Widgets:
         return self.layout.names()
 
     def show(self, name: str) -> bool:
-        """Shows the widget on top of its side (the side opens if it was collapsed); whether it was hidden."""
+        """Shows the widget on top of its side (the side opens if it was collapsed); whether it was hidden. A widget that is
+        shown on top already changes nothing, and showing another tab on top is not worth a write of the layout file."""
         if name not in self.layout:
             return False
+        side = self.layout.side_of(name)
+        before = (self.layout.is_shown(name), self.layout.side_is_open(side), self.layout.top_of(side))
         was_hidden = self.layout.show(name)
-        self._changed()
+        after = (True, self.layout.side_is_open(side), self.layout.top_of(side))
+        if before != after:
+            self._changed(save=before[:2] != after[:2])
         return was_hidden
 
     def hide(self, name: str) -> bool:
@@ -135,15 +140,60 @@ class Widgets:
             self._changed()
         return moved
 
-    def observe(self, name: str, side: str, index: Optional[int] = None) -> Union[str, Failure]:
+    def place(self, name: str, side: str, index: Optional[int] = None) -> Union[str, Failure]:
+        """Puts a widget on a side and shows it there on top, the side opening if it was closed: what a drop on a side that has
+        no tab bar to drop on does (the toolkit cannot make the move itself, so the shell renders it). A hidden widget is
+        shown by it. A pinned widget stays where it is."""
+        moved = self.layout.move(name, side, index)
+        if isinstance(moved, Failure):
+            return moved
+        if side in SIDES:
+            self.layout.show(name)
+        self._changed()
+        return moved
+
+    def back(self, name: str) -> Union[str, Failure]:
+        """A widget in a window of its own goes back to the side it came from, in its place there, and is shown on top (the
+        window was closed, or the user asked for it)."""
+        moved = self.layout.back(name)
+        if isinstance(moved, Failure):
+            return moved
+        self.layout.show(name)
+        self._changed()
+        return moved
+
+    def observe(self, name: str, side: str, index: Optional[int] = None, among_shown: bool = False) -> Union[str, Failure]:
         """The toolkit reports that the user moved a widget (dragged a tab): the layout follows, nothing is rendered
-        again. A move the layout refuses (a pinned widget) answers with the reason, and the shell puts the widget back."""
+        again. A move the layout refuses (a pinned widget) answers with the reason, and the shell puts the widget back.
+
+        A toolkit counts the tabs it shows, and the layout counts the hidden widgets too: with ``among_shown`` the index is the
+        place among the shown widgets of the side (what the tab bar says), and the layout puts the widget there without
+        moving the hidden ones past it."""
+        if among_shown and index is not None:
+            index = self._place_among_all(name, side, index)
         moved = self.layout.move(name, side, index)
         if isinstance(moved, Failure):
             self._render()
         else:
+            if side in SIDES:
+                # what is dropped on a side that was collapsed opens it, and it is the tab that shows there
+                self.layout.expand(side)
+                self.layout.select(name)
             self._changed(render=False)
         return moved
+
+    def _place_among_all(self, name: str, side: str, shown_index: int) -> int:
+        """The index in the whole order of a side (hidden widgets included) for a place among the shown widgets."""
+        others = [other for other in self.layout.on(side) if other != name]
+        shown = [other for other in others if self.layout.is_shown(other)]
+        if shown_index >= len(shown):
+            return len(others)
+        return others.index(shown[max(0, shown_index)])
+
+    def observe_select(self, name: str) -> bool:
+        """The toolkit reports that the user selected a tab: the widget is on top of its side now, nothing is rendered and
+        nothing is saved (a click on a tab is not a change of the layout worth a file write)."""
+        return self.layout.select(name)
 
     def drop_targets(self, name: str) -> Tuple[str, ...]:
         """The sides a dragged widget can be dropped on: all of them, empty or collapsed ones too, none for a pinned one."""

@@ -146,3 +146,15 @@ class ProjectFolderTests(ProjectTestCase):
         frame.open_project_settings()
         titles = [window.get_title() for window in Gtk.Window.get_toplevels()]
         self.assertIn("Project Settings", titles)
+
+    def test_the_dialogs_of_a_frame_close_with_it(self):
+        # a modal dialog that outlived its frame would block the keys and the mouse of every window after it
+        frame = self._frame([])
+        frame.open_project_settings()
+        frame.show_about()
+        titles = [window.get_title() for window in Gtk.Window.get_toplevels()]
+        self.assertIn("Project Settings", titles)
+        frame.close()
+        titles = [window.get_title() for window in Gtk.Window.get_toplevels()]
+        self.assertNotIn("Project Settings", titles)
+        self.assertEqual([], [window for window in Gtk.Window.get_toplevels() if isinstance(window, Gtk.AboutDialog)])

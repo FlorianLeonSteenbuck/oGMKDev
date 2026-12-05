@@ -13,8 +13,17 @@ frame's layout, not a separate window. Details: `howl/OGMKDEV.md`.
   `ogmkdev/theme.py` (`--mode`, `--scheme`).
 - Left: Files, Run configurations, Hierarchy (index), History (local history, patch sets, revert),
   Git (stage, unstage, diff, commit).
-- Tool panels: the tabs of the left and the bottom panel can be dragged to the other panel, reordered, or dragged out of the
-  frame into a window of their own; closing that window gives the tab back to the left panel. Editor tabs move between panes. View > Restore Panels puts every tool tab back to its default panel and place, closes the tool windows and returns the dividers to their default positions.
+- Tool panels: every tool (Files, Run, Hierarchy, Structure, History, Git, Console, Tests, Variables, Problems, Search, TODO,
+  Changes, Preview, Index, Resources) is a widget of the layout (`ogmkdev/manage/widgets.py`) and sits on one of three sides:
+  left, bottom or right. Drag a tab to another side, to another place of its side, or out of the frame into a window of its own.
+  While a tab is dragged, a side that has no tab bar to drop it on (it is empty or closed) shows a **drop strip** at its edge of the
+  frame ("Drop here, Right panel"), so the empty right side is a visible target; a tab dropped on the page of an open side goes
+  to the end of that side. Closing a tool window gives its tabs back to the sides they came from, in their places.
+  Tools can be hidden and shown again without losing their places: right-click a tab (Hide, Move to the ... Panel, Open in a
+  Window), or View > Tool Windows (a check item for every tool), and View > Panels closes and opens a whole side. The layout
+  (sides, places, hidden tools, closed sides, the tab on top) is kept between sessions in the user's configuration folder
+  (`ui/global`). Editor tabs move between panes. View > Restore Panels puts every tool back to its default side and place, shows
+  all of them, closes the tool windows and returns the dividers to their default positions.
 - Bottom: Console (run output), Watches, Problems (diagnostics of the open file, inspections of the
   folder), Search (search in files), Tests (unit tests of the project, see Run and test), TODO (TODO words in comments with priorities; in the editor each keyword has its own style, set under Settings > Colors > TODO; the list follows saves and index builds), Preview (Markdown, BareDown
   and image files, see below).
@@ -46,7 +55,8 @@ grammar or language server. Every language here is implemented in this repositor
   `MENUS` (`ogmkdev/frame/menus.py`) and `TOOLBAR` (`ogmkdev/frame/window.py`). The Tools menu groups its entries
   in submenus: Navigate, New Component, Index, Tests and Git.
 - Left panel: project files (lazy tree), run configurations, hierarchy, structure, history and Git.
-  Bottom panel: console, variables and watches, problems, search and TODO.
+  Bottom panel: console, tests, variables and watches, problems, search, TODO, changes, preview, index and resources.
+  Right panel: empty until a tab is dragged there (or moved there with the tab menu).
 - Editors in panes; the status line shows the cursor, the mode, and whether the file is modified.
 - EditorConfig applied on open and on save: indent, tab width, line endings, charset, trailing whitespace,
   final newline. A saved file that differs from its EditorConfig is written again, and the editor reloads
@@ -388,7 +398,7 @@ default, `${name}` without a default stays as written, and `$0` is where the cur
 
 | Path | Contents |
 |---|---|
-| `ogmkdev/frame/` | GTK 4 window (`window.py` and its mixins): menus, panes, panels, debugging, index and project tools |
+| `ogmkdev/frame/` | GTK 4 window (`window.py` and its mixins): menus, panes, panels, debugging, index and project tools; `shell.py` shows the layout of the tool widgets (notebooks, drop strips, tool windows), `dock.py` is the frame's API for it (`add_tool`, `show_tool`, `tool_on_top`) |
 | `ogmkdev/document.py` | document model (text, settings, language, diagnostics), no GUI |
 | `ogmkdev/highlight.py` | highlighting spans from our own tokenizers, tag styles |
 | `ogmkdev/baredown.py` | BareDown parser, tokenizer, HTML renderer |

@@ -35,6 +35,13 @@ def frame_css(mode: str, scheme: str) -> str:
         f"color: {colors['chrome_text']}; padding: 3px 8px; }}",
         f".ogmkdev-frame .ogmkdev-toolbar {{ background-color: {colors['chrome']}; padding: 2px 4px; }}",
         f".ogmkdev-frame .ogmkdev-statusbar label {{ color: {colors['chrome_text']}; }}",
+        # the strip a tab is dropped on while it is dragged (a side that is empty or closed), and under the pointer
+        f".ogmkdev-dropzone {{ background-color: alpha({colors['accent']}, 0.16); "
+        f"border: 2px dashed {colors['accent']}; margin: 4px; }}",
+        f".ogmkdev-dropzone.over {{ background-color: alpha({colors['accent']}, 0.38); "
+        f"border-style: solid; }}",
+        f".ogmkdev-dropzone label {{ background-color: transparent; color: {colors['accent']}; "
+        f"font-weight: bold; }}",
         "",
     ])
 

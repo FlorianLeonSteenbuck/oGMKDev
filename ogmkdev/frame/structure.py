@@ -52,12 +52,12 @@ class StructureMixin:
         box.append(self.structure_hint)
         box.append(_scrolled(self.structure_view))
         self.structure_box = box
-        self.left.append_page(box, Gtk.Label(label="Structure"))
+        self.add_tool("structure", box)
 
     def show_structure(self) -> None:
         path = self.area.current_path()
         self.refresh_structure(path)
-        self.left.set_current_page(self.left.page_num(self.structure_box))
+        self.show_tool("structure")
 
     def _markup_enabled(self, path: Optional[str]) -> bool:
         """Structure, selectors and id and file references apply to XML, SVG and HTML files only: not to
@@ -118,7 +118,7 @@ class StructureMixin:
         return detection.template is None and detection.language in JAVASCRIPT_LANGUAGES
 
     def _structure_visible(self) -> bool:
-        return self.left.get_current_page() == self.left.page_num(self.structure_box)
+        return self.tool_on_top("structure")
 
     def _refresh_outline(self, path: str) -> None:
         detection = languages.detect(path, self._settings_for(path).custom)

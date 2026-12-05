@@ -48,7 +48,7 @@ class TabsMixin:
         self.run_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.run_box.append(buttons)
         self.run_box.append(_scrolled(self.run_view))
-        self.left.append_page(self.run_box, Gtk.Label(label="Run"))
+        self.add_tool("run", self.run_box)
         self._process: Optional[subprocess.Popen] = None
         self.refresh_run()
 
