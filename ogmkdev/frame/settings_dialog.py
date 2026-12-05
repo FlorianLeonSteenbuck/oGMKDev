@@ -3,6 +3,10 @@ on the right the settings of the selected category, or of the search. Each setti
 reset to its default. The values are edited in an OtherSettings model; Save writes them to the EditorConfig file of
 the scope. A value that is not valid is refused by the model, and the dialog says why; the old value stays.
 
+The project settings have the explorer of the project's folders at the top of File Tree (``ogmkdev/frame/explorer.py``): a click on a
+folder sets its role or ignores it, and the settings of the folders below it (the folder lists, the rules, the ignored folders) change
+with it, as they do when the text fields are typed in.
+
 Failures are return values (see ogmkdev.outcome). Nothing here returns None: a missing value is read as its default.
 """
 
@@ -17,11 +21,13 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
+from .. import folderconfig  # noqa: E402
 from .. import settings as settings_module  # noqa: E402
 from ..othersettings import Pairs, PreStoredSettings  # noqa: E402
 from ..outcome import Failure  # noqa: E402
-from ..settings import (Setting, SettingsStore, build_model, category_tree, folder_list, folders_text,  # noqa: E402
-                        in_category, in_scope, model_text, model_values, pairs_text, search, set_model_text)
+from ..settings import (ATTACHED_KEY, Setting, SettingsStore, build_model, category_tree, folder_list,  # noqa: E402
+                        folders_text, in_category, in_scope, model_text, model_values, pairs_text, search, set_model_text)
+from .explorer import FolderExplorer  # noqa: E402
 from .panels import _scrolled  # noqa: E402
 
 DIM_CSS = "dim-label"
@@ -62,6 +68,10 @@ class SettingsDialog(Gtk.Window):
         self._opened: Dict[str, str] = model_values(self.model)  # the values the scope held when the dialog opened
         self._rows: Dict[str, Row] = {}
         self._category = ""
+        self._explorer: Optional[FolderExplorer] = None  # only the project has folders to explore
+        if scope == "project":
+            self._explorer = FolderExplorer(self._explorer_folders, self._folder_texts, self._set_texts,
+                                            getattr(parent, "mode", "light"))
 
         self.search = Gtk.SearchEntry(placeholder_text="Search settings")
         self.search.set_margin_start(8)
@@ -169,6 +179,8 @@ class SettingsDialog(Gtk.Window):
             if child is not self.heading and child is not self.message:
                 self.page.remove(child)
             child = following
+        if self._explorer is not None and self._category == "File Tree" and not self.search.get_text().strip():
+            self.page.append(self._explorer)
         for setting in shown:
             self.page.append(self._row_for(setting))
         self.message.set_text("" if shown else "No setting matches.")
@@ -347,6 +359,41 @@ class SettingsDialog(Gtk.Window):
         setting, _control, reset = row
         reset.set_sensitive(model_text(self.model, setting) != setting.default)
 
+    # ------------------------------------------------------------ the explorer
+
+    def _explorer_folders(self) -> List[str]:
+        """The folders the explorer shows: the project folder, and the folders attached to it (the attached folders of the settings
+        as they are now in the dialog) that exist."""
+        project = os.path.abspath(self.store.project_dir)
+        folders = [project]
+        for item in folder_list(model_text(self.model, settings_module.SETTINGS_BY_KEY[ATTACHED_KEY])):
+            folder = os.path.normpath(os.path.join(project, item))
+            if os.path.isdir(folder) and folder not in folders:
+                folders.append(folder)
+        return folders
+
+    def _folder_texts(self) -> Dict[str, str]:
+        """The texts of the settings the folders are made of, as the dialog holds them now."""
+        return {key: model_text(self.model, settings_module.SETTINGS_BY_KEY[key]) for key in folderconfig.KEYS}
+
+    def _set_texts(self, values: Dict[str, str]) -> None:
+        """What the explorer writes: the new texts of some settings of the folders. A text field of the page that shows one follows."""
+        for key, text in values.items():
+            self._changed(settings_module.SETTINGS_BY_KEY[key], text)
+            row = self._rows.get(key)
+            if row is not None and isinstance(row[1], Gtk.Entry) and row[1].get_text() != text:
+                row[1].set_text(text)
+
+    def _explorer_follows(self, key: str) -> None:
+        """The explorer shows what the settings say: it follows a change of the settings of the folders, however it was made (typed,
+        reset, or chosen in the explorer), and of the attached folders."""
+        if self._explorer is None:
+            return
+        if key == ATTACHED_KEY:
+            self._explorer.reload()
+        elif key in folderconfig.KEYS:
+            self._explorer.refresh()
+
     # ------------------------------------------------------------ changes
 
     def _changed(self, setting: Setting, text: str) -> None:
@@ -357,6 +404,7 @@ class SettingsDialog(Gtk.Window):
         self.message.set_text("")
         if setting.key in self._rows:
             self._update_reset(self._rows[setting.key])
+        self._explorer_follows(setting.key)
 
     def _reset(self, key: str) -> None:
         setting = settings_module.SETTINGS_BY_KEY[key]

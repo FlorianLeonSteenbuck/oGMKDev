@@ -27,10 +27,12 @@ CONFIG_FILE_NAME = ".editorconfig"
 UNSET = "unset"
 # Template bodies are case-sensitive, so their values keep their case: ogmkdev_template_<trigger>.
 TEMPLATE_KEY_PREFIX = "ogmkdev_template_"
-# Values of these keys keep their case (names of folders, templates, and so on).
+# Values of these keys keep their case (names of folders, templates, and so on). A folder called Resources must still be called that
+# once the rule that names it, or the list that attaches it, is read back: the file system tells the case.
 CASE_PRESERVING_PREFIXES = (TEMPLATE_KEY_PREFIX, "ogmkdev_filetemplate_", "ogmkdev_source_roots",
                             "ogmkdev_test_roots", "ogmkdev_exclude", "ogmkdev_key_",
-                            "ogmkdev_build_roots", "ogmkdev_artifact_roots", "ogmkdev_asset_roots")
+                            "ogmkdev_build_roots", "ogmkdev_artifact_roots", "ogmkdev_asset_roots",
+                            "ogmkdev_folder_rules", "ogmkdev_attached_folders")
 NUMERIC_RANGE_LIMIT = 10_000
 
 INDENT_STYLES = frozenset({"tab", "space"})

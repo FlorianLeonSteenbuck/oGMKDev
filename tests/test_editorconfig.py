@@ -122,6 +122,15 @@ class SettingsTests(unittest.TestCase):
         self.assertIs(s.insert_final_newline, False)
         self.assertIsNone(s.max_line_length)
 
+    def test_the_values_that_name_folders_keep_their_case(self):
+        text = ("[*]\nogmkdev_folder_rules = Resources=Assets; web/Css=build\nogmkdev_attached_folders = ../MyLib,Shared\n"
+                "ogmkdev_exclude = Vendor,*.IML\nindent_style = TAB\n")
+        properties = ec.parse(text).sections[0].properties
+        self.assertEqual("Resources=Assets; web/Css=build", properties["ogmkdev_folder_rules"])
+        self.assertEqual("../MyLib,Shared", properties["ogmkdev_attached_folders"])
+        self.assertEqual("Vendor,*.IML", properties["ogmkdev_exclude"])
+        self.assertEqual("tab", properties["indent_style"], "the values of the core keys are still lower case")
+
     def test_custom_keys_are_kept_for_language_scoping(self):
         s = ec.settings_from_properties({"ogmkdev_language": "mysql", "indent_size": "4"})
         self.assertEqual(s.custom, {"ogmkdev_language": "mysql"})

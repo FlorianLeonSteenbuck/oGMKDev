@@ -47,6 +47,7 @@ class FlatCssTests(unittest.TestCase):
             with self.subTest(mode=mode, scheme=scheme):
                 allowed = {value.upper() for value in colours.values() if re.fullmatch(r"#[0-9A-Fa-f]{6}", value)}
                 allowed |= {value.upper() for value in frame_theme.ROLE_COLOURS[mode].values()}  # the folder roles (toolbar tones)
+                allowed.add(frame_theme.muted_colour(mode).upper())  # what the explorer does not show (the Ignored button)
                 allowed.add("#000000")  # the shadow of a menu
                 found = {value.upper() for value in re.findall(r"#[0-9A-Fa-f]{6}\b", css)}
                 self.assertEqual(set(), found - allowed, "a colour that is not in the palette")

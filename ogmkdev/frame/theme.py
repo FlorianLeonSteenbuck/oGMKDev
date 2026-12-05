@@ -85,6 +85,7 @@ def frame_css(mode: str, scheme: str) -> str:
         f".ogmkdev-frame .ogmkdev-toolbar {{ background-color: {colors['chrome']}; padding: 2px 4px; "
         f"border-bottom: 1px solid {colors['chrome_border']}; }}",
         *tone_css(mode, colors),
+        *role_css(mode),
         f".ogmkdev-frame .ogmkdev-statusbar label {{ color: {colors['chrome_text']}; }}",
         # the strip a tab is dropped on while it is dragged (a side that is empty or closed), and under the pointer
         f".ogmkdev-dropzone {{ background-color: alpha({colors['accent']}, 0.16); "
@@ -159,3 +160,27 @@ ROLE_COLOURS = {
 def role_colour(mode, role):
     """The colour of a folder role in light or dark mode, None when the role has none."""
     return ROLE_COLOURS.get(mode, ROLE_COLOURS["light"]).get(role)
+
+
+# What is not shown (an ignored folder, a dot-folder) is dimmed to this: not one of the roles.
+MUTED_COLOURS = {"light": "#8c959f", "dark": "#6e7681"}
+
+
+def muted_colour(mode):
+    """The colour of what the tree does not show, in the explorer of the project settings."""
+    return MUTED_COLOURS.get(mode, MUTED_COLOURS["light"])
+
+
+def role_css(mode: str) -> list:
+    """The rules that colour the buttons of the explorer of the project settings by the role they choose (the class ``role-<choice>``):
+    the text has the colour the role has in the tree, and the button that is down a tint of it. Automatic and No role keep the colours of
+    the chrome."""
+    colours = dict(ROLE_COLOURS.get(mode, ROLE_COLOURS["light"]))
+    colours["ignored"] = muted_colour(mode)
+    rules = []
+    for name, colour in colours.items():
+        button = f".ogmkdev-roles button.role-{name}"
+        # the label of a button has its own colour rule (ogmkdev/theme.py), so it is named as well as the button
+        rules.append(f"{button}, {button} label {{ color: {colour}; }}")
+        rules.append(f"{button}:checked {{ background-color: alpha({colour}, 0.20); }}")
+    return rules

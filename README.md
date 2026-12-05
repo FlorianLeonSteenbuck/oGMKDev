@@ -38,6 +38,8 @@ Screenshots (sample data in `samples/shop`):
 
 ![Problems panel with the diagnostics of the sample project](samples/shop/screenshots/problems.png)
 
+![The folders of the project in Settings > Project Settings... > File Tree: roles by colour, ignored folders struck through](samples/shop/screenshots/project-folders.png)
+
 Open items are listed at the end of this file.
 
 
@@ -331,10 +333,36 @@ ogmkdev_diagnostic_php_match = off        # per PHP feature: ogmkdev_diagnostic_
 ogmkdev_dialect = 8.6                     # PHP version of the files
 ```
 
+**The folders of the project** are managed in Settings > Project Settings..., which opens on File Tree. At the top of that page is
+the explorer of the project's folders (`ogmkdev/frame/explorer.py`), so there is no folder manager of its own: the project folder
+and the folders attached to it as a tree, a folder's name in the colour of its role (the colours of the Files tool), the role in
+words next to it, and a check mark for whether it is shown. What is not shown is dimmed and struck through: the ignored folders
+(`vendor`, `node_modules`, `*.iml` ...) and the folders and files whose name starts with a dot (only `.editorconfig` is shown).
+Select a folder, then the buttons under the tree say what it is:
+
+| Button | What it writes |
+|---|---|
+| Automatic | no rule of its own: the rule of a folder above, or the names in the settings (a folder called `tests`), decide |
+| No role | the rule `NAME=none`: no role, whatever its name and whatever the folders above say |
+| Source, Test, Build, Artifacts, Assets | the rule `NAME=ROLE`; the folder and everything below it have that role |
+| Ignored | adds the path to the ignored folders: not in the tree, not indexed, not searched |
+
+The line under the buttons says what decides the folder ("web/css: assets, shown; rule 'web=assets', which applies to everything
+below web"). The check mark of a row shows or ignores it and keeps the role it has. Showing a folder that an entry like `vendor` hides
+shows every folder with that name, and a note says so. Everything is written to the settings the dialog holds, so the text fields
+below the explorer (the folder lists, the rules, the ignored folders) change with it and the explorer follows what is typed in
+them; nothing reaches the `.editorconfig` before Save. After Save the Files tool, the run list and the index are built again from
+the new settings, and an open file that is no longer shown hangs loose below Loose files. `ogmkdev/folderconfig.py` turns a click
+into the new texts of the settings (it knows no GTK), and `Workspace.decide` and `Workspace.excluded_by` say what decided.
+
 **Folder rules** (Settings > File Tree > Rules, `ogmkdev_folder_rules`): `NAME=ROLE` pairs separated by `;`, for example
 `*_api=build; ui_*=assets; tests=none`. NAME is matched against the folder's path and against its name, with `*` and `?`.
-ROLE is `test`, `source`, `build`, `artifacts`, `assets` or `none`. The first matching rule decides the role of a folder
-and beats the default folder names; `none` leaves the folder without a role.
+ROLE is `test`, `source`, `build`, `artifacts`, `assets` or `none`. A rule applies to the folder it names and to everything below
+it: the folder's own rule is looked at first, then the rule of the folder above, and so on. At one folder the first matching rule of
+the list wins. A rule beats the default folder names, so `src=build` makes `src/tests` a build folder, and `tests=none` takes the
+role from `tests/unit` as well; `none` leaves the folder without a role. A name with `*`, `?` or `[` in it is escaped by the explorer.
+The values of the folder rules and of the attached folders keep their case in the `.editorconfig` (a folder called `Resources` is
+still called that when it is read back).
 
 ## PHP versions
 

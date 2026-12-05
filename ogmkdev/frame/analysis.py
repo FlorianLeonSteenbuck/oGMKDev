@@ -21,6 +21,7 @@ from ..settings import SettingsStore, appearance_mode  # noqa: E402
 from .. import overview, resources  # noqa: E402
 from .. import syntax as syntax_module  # noqa: E402
 from ..outcome import Failure  # noqa: E402
+from ..workspace import Workspace  # noqa: E402
 from .index_view import IndexView  # noqa: E402
 from .resources_view import ResourcesView  # noqa: E402
 from .panels import _scrolled  # noqa: E402
@@ -470,7 +471,8 @@ class AnalysisMixin:
         self._settings_window("")
 
     def open_project_settings(self) -> None:
-        self._settings_window("", scope="project")
+        """Settings > Project Settings...: opens on File Tree, where the folders of the project are explored and given their roles."""
+        self._settings_window("File Tree", scope="project")
 
     def open_diagnostic_settings(self) -> None:
         self._settings_window("Diagnostics")
@@ -483,10 +485,20 @@ class AnalysisMixin:
         dialog.present()
         return dialog
 
+    def _follow_folder_settings(self) -> None:
+        """The tree shows what the settings say. When the roles, the rules or the ignored folders changed, the workspace is read again
+        and the tree, the run list and the index are built from it (a file that is open and no longer shown hangs loose in the tree).
+        Settings that did not change the workspace rebuild nothing."""
+        settings = SettingsStore(self.folder).effective_for(os.path.join(self.folder, "_"))
+        if Workspace.from_properties(self.project_folders, settings) != self.workspace:
+            self._reload_project()
+            self.set_status("the folders of the project changed: tree and index follow")
+
     def _after_settings_saved(self, values: Dict[str, str]) -> None:
         """What the frame does once the settings are saved: the open editors, the templates and the problems follow."""
         self._settings_changed()
         self._sync_attached_folders()  # the folders the project settings name are the attached ones
+        self._follow_folder_settings()  # the roles and the ignored folders, as the explorer of the project settings sets them
         if not self.mode_pinned:  # the light or dark colours of the setting, unless the start gave a --mode
             mode = appearance_mode(SettingsStore(self.folder))
             if mode != self.mode:
