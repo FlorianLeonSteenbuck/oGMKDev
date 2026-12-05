@@ -91,7 +91,9 @@ grammar or language server. Every language here is implemented in this repositor
   priority than the frame's) paints the editor only: it has no rule on the whole `window`, which covered the chrome of every dialog.
   `tests/test_ui_frame_systheme.py` loads a hostile theme at the priority of a theme (an image on the menu bar, frames and heavy
   shadows on the popups, coloured dots as window controls with the glyph hidden) and compares the frame, and a dialog, under the
-  light and the dark variant of the theme of the system (they must not differ outside the editor's text).
+  light and the dark variant of the theme of the system (they must not differ outside the editor's text). The About dialog shows the
+  logo from the icon theme when the program is installed, and `packaging/logo.svg` when it runs from a checkout.
+  Screenshots: `samples/shop/screenshots/menus.png` and `menus-dark.png` (the Edit menu open), `about.png` and `about-dark.png`.
 - Left panel: project files (lazy tree), run configurations, hierarchy, structure, history and Git.
   Bottom panel: console, tests, variables and watches, problems, search, TODO, changes, preview, index and resources.
   Right panel: empty until a tab is dragged there (or moved there with the tab menu).
