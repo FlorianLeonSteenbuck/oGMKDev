@@ -191,8 +191,8 @@ class SettingsStore:
             return os.path.join(self.project_dir, ".editorconfig")
         raise ValueError(f"unknown scope {scope!r}")
 
-    def read(self, scope: str) -> Dict[str, str]:
-        """Values written in one scope (all sections), keyed by setting key."""
+    def properties(self, scope: str) -> Dict[str, str]:
+        """Every property written in one scope (all sections), also those of extensions, keyed by name."""
         path = self.path_for(scope)
         if not os.path.isfile(path):
             return {}
@@ -200,8 +200,12 @@ class SettingsStore:
         with open(path, encoding="utf-8") as handle:
             config = editorconfig.parse(handle.read(), path)
         for section in config.sections:
-            values.update({k: v for k, v in section.properties.items() if k in SETTINGS_BY_KEY})
+            values.update(section.properties)
         return values
+
+    def read(self, scope: str) -> Dict[str, str]:
+        """Values written in one scope (all sections), keyed by setting key: the settings of the schema only."""
+        return {key: value for key, value in self.properties(scope).items() if key in SETTINGS_BY_KEY}
 
     def write(self, scope: str, setting: Setting, value: str) -> None:
         """Store ``value`` in the scope; the default value removes the key so it is inherited. A list of folders keeps its

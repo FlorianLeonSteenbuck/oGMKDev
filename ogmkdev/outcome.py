@@ -9,17 +9,10 @@ from __future__ import annotations
 
 from typing import Callable, TypeVar, Union
 
+from .kit import Failure, failed  # noqa: F401  (the one Failure of the program lives in the kit package: kits return it too)
+
 T = TypeVar("T")
 U = TypeVar("U")
-
-
-class Failure(str):
-    """The reason a function failed, as text. It has no attributes: the text is all there is."""
-
-
-def failed(reason: str) -> Failure:
-    """A failure with its reason."""
-    return Failure(reason)
 
 
 def then(result: Union[T, Failure], function: Callable[[T], U]) -> Union[U, Failure]:
