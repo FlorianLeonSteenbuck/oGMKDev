@@ -195,6 +195,87 @@ class JobServiceTests(unittest.TestCase):
         self.assertEqual("stopped", self.services.status("waiter").state)
 
 
+class OwnedJobTests(unittest.TestCase):
+    """A job whose owner makes it when it first needs it, or starts and stops it with more than a request and a cancel."""
+
+    def setUp(self):
+        self.services = Services()
+        self.made = []   # the job, once the owner has made it
+        self.calls = []
+
+    def tearDown(self):
+        for job in self.made:
+            job.shutdown()
+
+    def make(self):
+        job = Waiter(lambda result, error: None)
+        self.made.append(job)
+        return job
+
+    def adopt(self, **options):
+        return self.services.adopt_job("owned", lambda: self.made[0] if self.made else None, group="Owner", **options)
+
+    def test_a_job_that_is_not_made_yet_is_idle_without_detail_and_progress(self):
+        self.adopt()
+        status = self.services.status("owned")
+        self.assertEqual(("idle", "", None, 0), (status.state, status.detail, status.progress, status.runs))
+
+    def test_a_start_without_a_job_is_refused_with_the_name(self):
+        self.adopt()
+        answer = self.services.start("owned")
+        self.assertIsInstance(answer, Failure)
+        self.assertIn("owned", answer)
+        self.assertEqual(0, self.services.status("owned").runs, "a start that did nothing is no run")
+
+    def test_the_owner_starts_the_job_and_the_service_follows_it(self):
+        self.adopt(start=lambda *args: (self.calls.append(args), self.make().request(*args)))
+        self.assertEqual("started", self.services.start("owned", "x"))
+        self.assertEqual([("x",)], self.calls)
+        self.assertTrue(until(lambda: self.services.status("owned").state == "running"))
+        self.assertTrue(until(lambda: self.services.status("owned").progress == (1, 10)))
+        self.assertEqual("Waiting", self.services.status("owned").detail)
+
+    def test_the_default_stop_cancels_the_job_the_owner_made(self):
+        self.adopt(start=lambda *args: self.make().request(*args))
+        self.services.start("owned")
+        self.assertTrue(until(lambda: self.made[0].busy))
+        self.assertEqual("stopped", self.services.stop("owned"))
+        self.assertTrue(until(lambda: not self.made[0].busy))
+
+    def test_the_owner_may_stop_the_job_in_its_own_way(self):
+        self.adopt(start=lambda *args: self.make().request(*args), stop=lambda: (self.calls.append("stop"),
+                                                                                 self.made[0].cancel()))
+        self.services.start("owned")
+        self.assertTrue(until(lambda: self.made[0].busy))
+        self.assertEqual("stopped", self.services.stop("owned"))
+        self.assertEqual(["stop"], self.calls)
+
+    def test_a_job_left_to_its_owner_is_shown_but_neither_started_nor_stopped_by_hand(self):
+        self.make().request()
+        self.adopt(startable=False, stoppable=False)
+        self.assertTrue(until(lambda: self.services.status("owned").state == "running"))
+        status = self.services.status("owned")
+        self.assertEqual((False, False), (status.can_start, status.can_stop))
+        self.assertIsInstance(self.services.start("owned"), Failure)
+        self.assertIsInstance(self.services.stop("owned"), Failure)
+        self.assertEqual([], self.services.stop_all(), "stop all leaves it alone")
+        self.assertTrue(self.made[0].busy)
+
+
+class ByHandTests(unittest.TestCase):
+    def test_the_status_says_what_can_be_done_by_hand(self):
+        services = Services()
+        thing = Thing()
+        services.adopt("both", state=thing.state, start=thing.start, stop=thing.stop)
+        services.adopt("start-only", start=thing.start)
+        services.adopt("stop-only", stop=thing.stop)
+        services.adopt("neither")
+        services.stream("echo", echo)
+        found = {status.name: (status.can_start, status.can_stop) for status in services.status()}
+        self.assertEqual({"both": (True, True), "start-only": (True, False), "stop-only": (False, True),
+                          "neither": (False, False), "echo": (True, True)}, found)
+
+
 class StreamServiceTests(unittest.TestCase):
     def setUp(self):
         self.services = Services()

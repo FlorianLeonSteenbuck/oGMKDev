@@ -114,6 +114,7 @@ MENUS = (
             ("Commit Staged...", "git-commit", "", "git_commit"),
         )),
         None,
+        ("Show Services", "show-services", "", "show_services_view"),
         ("Show Resources", "show-resources", "", "show_resources_view"),
         ("Export Documentation (HTML)...", "export-docs", "", "export_documentation"),
     )),

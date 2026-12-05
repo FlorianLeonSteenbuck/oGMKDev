@@ -42,6 +42,7 @@ TOOLS = {
     "preview": ("Preview", "bottom", 80),
     "index": ("Index", "bottom", 90),
     "resources": ("Resources", "bottom", 100),
+    "services": ("Services", "bottom", 110),
 }
 PANEL_TITLES = {"left": "Left Panel", "bottom": "Bottom Panel", "right": "Right Panel"}
 DEFAULT_LEFT_WIDTH = 380

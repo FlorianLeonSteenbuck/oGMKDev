@@ -17,7 +17,7 @@ if GTK_AVAILABLE:
     from gi.repository import Gio, GLib, Gtk
 
 LEFT = ["Files", "Run", "Hierarchy", "Structure", "History", "Git"]
-BOTTOM = ["Console", "Tests", "Variables", "Problems", "Search", "TODO", "Changes", "Preview", "Index", "Resources"]
+BOTTOM = ["Console", "Tests", "Variables", "Problems", "Search", "TODO", "Changes", "Preview", "Index", "Resources", "Services"]
 
 
 def titles(notebook):

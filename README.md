@@ -14,7 +14,7 @@ frame's layout, not a separate window. Details: `howl/OGMKDEV.md`.
 - Left: Files, Run configurations, Hierarchy (index), History (local history, patch sets, revert),
   Git (stage, unstage, diff, commit).
 - Tool panels: every tool (Files, Run, Hierarchy, Structure, History, Git, Console, Tests, Variables, Problems, Search, TODO,
-  Changes, Preview, Index, Resources) is a widget of the layout (`ogmkdev/manage/widgets.py`) and sits on one of three sides:
+  Changes, Preview, Index, Resources, Services) is a widget of the layout (`ogmkdev/manage/widgets.py`) and sits on one of three sides:
   left, bottom or right. Drag a tab to another side, to another place of its side, or out of the frame into a window of its own.
   While a tab is dragged, a side that has no tab bar to drop it on (it is empty or closed) shows a **drop strip** at its edge of the
   frame ("Drop here, Right panel"), so the empty right side is a visible target; a tab dropped on the page of an open side goes
@@ -305,6 +305,22 @@ the types `OgmkdevGdbConfigurationType` (options `PROGRAM`, `ARGUMENTS`, `WORKIN
   per folder directly below it, as bars scaled to the largest folder.
 - **Resources** (Tools > Show Resources, the Resources tab): the memory and the threads of the IDE and of the program
   the Run tab started, and the size of the index. The tab refreshes every two seconds while it is shown.
+- **Services** (Tools > Show Services, the Services tab): everything that works on its own, in one table: the index build,
+  the syntax colours of the editor, the watcher of the folders, the process of the Run tab, a debug session and each unit
+  test runner (`tests:NAME`, looked for when the tab is shown, and again by Run all). A row has the group and the kind of
+  the service, what it is now (running, idle, stopped or failed), a bar in the accent of the palette while it reports its
+  steps (a block that moves along while it does not know them yet), a line of detail (what the last run of a test runner
+  came to, the process of a run and the processes in its group) and how often it was started. Start, Stop and Restart act
+  on the selected service, and Stop all ends every service that runs. The buttons say what can be done: the syntax colours
+  are driven by the editor, so they are shown without controls. The services are adopted into the service manager
+  (`manage.services`, see `ogmkdev/frame/services_tab.py`), so the buttons are its `start`, `stop` and `restart`, the same
+  calls a `ctl` line (`services.ctl("stop tests:unittest")`) or an extension makes. Nothing announces a change: the tab asks
+  the manager once a second while it is shown, and again a moment after a click (a job ends at its next check). What a
+  service's owner says on the status line (the Run tab, the Tests tab) stays there; a refusal is always said.
+
+  ![The Services tab: the index build three steps of ten along, the watcher, the process of a run configuration, a runner that finished and one that runs](samples/shop/screenshots/services.png)
+
+  ![The same in the dark mode](samples/shop/screenshots/services-dark.png)
 - The inspection of a project is Tools > Index > Inspect Project; it covers every folder of the project.
 - **Background services** (Run tab): a configuration started from the Run tab runs in a process group of its own.
   Run > Stop Process ends the whole group, also a service whose shell has ended (a command with `&`, such as
@@ -545,6 +561,7 @@ default, `${name}` without a default stays as written, and `$0` is where the cur
 | `ogmkdev/manage/` | only the facades that hold the kits together (Widgets, Windows, Dialogs, Storage, Settings), the service manager and `Manage`, which the frame makes once; no GTK |
 | `ogmkdev/settings.py` | the settings schema (key, label, category, kind, default, UI reference), the panels, and how a text becomes a typed value; no GTK |
 | `ogmkdev/othersettings/` | OtherSettings, ported from the Java library: typed providers (`SettingsTyp`), the settings that hold them |
+| `ogmkdev/frame/services_tab.py`, `services_view.py` | the Services tab: the services of the frame adopted into the service manager, and the table with its own bar cell |
 | `ogmkdev/frame/settings_dialog.py`, `setting_controls.py` | the settings dialog and the UI references it knows (`register_ui`); the list as rows, the buttons side by side and the style preview |
 | `ogmkdev/document.py` | document model (text, settings, language, diagnostics), no GUI |
 | `ogmkdev/highlight.py` | highlighting spans from our own tokenizers, tag styles |

@@ -38,6 +38,7 @@ from .debugging import DebugMixin  # noqa: E402
 from .structure import StructureMixin  # noqa: E402
 from .preview import PreviewMixin  # noqa: E402
 from .testview import TestsMixin  # noqa: E402
+from .services_tab import ServicesMixin  # noqa: E402
 from .dock import DEFAULT_EDITOR_HEIGHT, DEFAULT_LEFT_WIDTH, DockMixin  # noqa: E402
 from .shell import GtkShell  # noqa: E402
 from ogmkdev.kit.interact import Place  # noqa: E402
@@ -105,7 +106,7 @@ def theme_folder() -> str:
 
 
 class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin, TabsMixin, PanelsMixin, TestsMixin,
-            DockMixin, Gtk.ApplicationWindow):
+            ServicesMixin, DockMixin, Gtk.ApplicationWindow):
     _edge_key: Optional[tuple] = None
     _loose_ref: Optional[Gtk.TreeRowReference] = None  # the tree entry 'Loose files', as a row reference
     def __init__(self, app: Gtk.Application, folder: str, files: Sequence[str] = (),
@@ -251,6 +252,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._build_preview()
         self._build_index_view()
         self._build_resources_view()
+        self._build_services_view()
 
     def show_run_tab(self) -> None:
         self.show_tool("run")
@@ -904,14 +906,15 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         return True
 
     def _on_close_request(self, _window) -> bool:
-        """The window is closing: its status poll and its resources timer stop (a closed frame must not act on the Howl
-        editors)."""
+        """The window is closing: its status poll and its resources and services timers stop (a closed frame must not act
+        on the Howl editors)."""
         if self._poll_source:
             GLib.source_remove(self._poll_source)
             self._poll_source = 0
         if getattr(self, "_resources_source", 0):
             GLib.source_remove(self._resources_source)
             self._resources_source = 0
+        self._stop_services_timer()
         self.stop_services()  # a background service of the Run tab does not outlive the frame
         self.shutdown_background()  # the index build ends with the window: no build starts afterwards
         self._return_tool_tabs()  # the tabs that were torn out of the frame come back before it closes

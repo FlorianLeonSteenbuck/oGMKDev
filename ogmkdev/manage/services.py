@@ -12,10 +12,11 @@ is the data. ``ctl("send NAME text")`` and ``ctl("recv NAME 10")`` are the same 
 
 Three ways to be a service:
 
-* ``adopt`` an existing thing with a few functions (its state, how to start and stop it): the index service, a test run,
-  the process of a run configuration;
+* ``adopt`` an existing thing with a few functions (its state, how to start and stop it): the watcher of the folders, the
+  process of a run configuration;
 * ``adopt_job`` a ``ogmkdev.service.Service`` (a thread that does one job at a time): ``start`` makes a request and
-  ``stop`` cancels it;
+  ``stop`` cancels it; the index build, the syntax colours and the test runs are adopted this way. The service may be
+  one that its owner makes when it first needs it, and it may be left to its owner (shown, but not started by hand);
 * ``stream`` a function that runs in a thread and reads and writes a pipe until it is told to stop.
 """
 
@@ -49,6 +50,8 @@ class Status:
     received: int = 0                 # items that came out
     runs: int = 0                     # how many times it was started
     description: str = ""
+    can_start: bool = False           # whether ``start`` can do anything: some services are driven by something else
+    can_stop: bool = False            # whether ``stop`` can do anything
 
 
 class Unit:
@@ -89,7 +92,7 @@ class Unit:
         return Status(self.name, self.kind, self.group, self.state(), detail, progress,
                       len(pipe.a_to_b) if pipe else 0, len(pipe.b_to_a) if pipe else 0,
                       pipe.a_to_b.pushed if pipe else 0, pipe.b_to_a.pulled if pipe else 0,
-                      self.runs, self.description)
+                      self.runs, self.description, self._start is not None, self._stop is not None)
 
     def start(self, *args: Any) -> Union[str, Failure]:
         if self._start is None:
@@ -188,26 +191,54 @@ class Services:
         return unit
 
     def adopt_job(self, name: str, service: Any, *, group: str = "", description: str = "",
-                  arguments: Optional[Callable[[], Sequence[Any]]] = None) -> Union[Unit, Failure]:
+                  arguments: Optional[Callable[[], Sequence[Any]]] = None,
+                  start: Optional[Callable[..., Any]] = None, stop: Optional[Callable[[], Any]] = None,
+                  startable: bool = True, stoppable: bool = True) -> Union[Unit, Failure]:
         """Takes in a ``ogmkdev.service.Service``: running while it is busy, ``start`` makes a request (with the arguments
-        ``arguments()`` gives), ``stop`` cancels the job."""
+        ``arguments()`` gives), ``stop`` cancels the job.
+
+        ``service`` may also be a function that gives the service, or None while there is none yet: a part of the program
+        that makes a service when it first needs one is adopted from the start, and the service is idle until it exists.
+        ``start`` and ``stop`` replace the request and the cancel when the owner of the service has more to do than that
+        (it makes the service, it tells its views); ``startable=False`` and ``stoppable=False`` leave a service to its
+        owner: it is shown, and ``start`` or ``stop`` of it is refused."""
+        def current() -> Any:
+            return service() if callable(service) else service
+
         def state() -> str:
-            if service.busy:
+            job = current()
+            if job is None:
+                return "idle"
+            if job.busy:
                 return "running"
-            return "stopped" if service.closed else "idle"
+            return "stopped" if job.closed else "idle"
 
         def detail() -> str:
-            progress = service.progress
-            return (progress.label if service.busy and getattr(progress, "label", "") else "")
+            job = current()
+            label = getattr(getattr(job, "progress", None), "label", "")
+            return label if job is not None and job.busy and label else ""
 
         def progress() -> Optional[Tuple[int, int]]:
-            current = service.progress
-            total = getattr(current, "total", 0)
-            return (int(current.done), int(total)) if service.busy and total else None
+            job = current()
+            if job is None or not job.busy:
+                return None
+            total = getattr(job.progress, "total", 0)
+            return (int(job.progress.done), int(total)) if total else None
+
+        def request(*args: Any) -> None:
+            job = current()
+            if job is None:
+                raise RuntimeError(f"{name} is not there yet")
+            job.request(*(args or (arguments() if arguments else ())))
+
+        def cancel() -> None:
+            job = current()
+            if job is not None:
+                job.cancel()
 
         return self.adopt(name, kind="job", group=group, description=description, state=state,
-                          start=lambda *args: service.request(*(args or (arguments() if arguments else ()))),
-                          stop=service.cancel, detail=detail, progress=progress)
+                          start=(start or request) if startable else None,
+                          stop=(stop or cancel) if stoppable else None, detail=detail, progress=progress)
 
     def stream(self, name: str, target: Callable[[End, threading.Event], None], *, group: str = "",
                description: str = "", capacity: int = 1000, overflow: str = "drop-oldest",

@@ -152,6 +152,7 @@ class TestsMixin:
     def _list_runners(self, runners) -> None:
         """One row for each runner of the folder: the rows of runners that are gone go, and the rows that are left keep
         their results until the runner runs again."""
+        self._adopt_runners(runners)  # each runner is a service of the Services tab
         wanted = {testing.RunnerServices.key(runner) for runner in runners}
         for runner in self._listed_runners():
             if testing.RunnerServices.key(runner) not in wanted:

@@ -30,6 +30,7 @@ class DebugMixin:
     ``_pipe_output``. The session attributes are None until a session starts."""
 
     _debugger = None
+    _debug_name = ""  # the run configuration of the session that runs
     _breakpoint_sync: Optional[BreakpointSync] = None
     _debug_process: Optional[subprocess.Popen] = None
 
@@ -62,6 +63,7 @@ class DebugMixin:
         for expression in self._watch_list:
             debugger.add_watch(expression)
         self._debugger = debugger
+        self._debug_name = config.name
         self._breakpoint_sync = sync
         debugger.on_event(lambda event: GLib.idle_add(self._on_debug_event, debugger, event))
         self.set_status(f"debugging {config.name} ...")

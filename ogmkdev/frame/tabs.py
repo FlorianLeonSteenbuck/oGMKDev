@@ -110,6 +110,7 @@ class TabsMixin:
         except OSError as error:
             self.set_status(f"cannot start {spec.argv[0]}: {error}")
             return
+        self._process_name = config.name  # the Services tab names it
         self.set_status(f"running {config.name}")
         threading.Thread(target=self._pipe_output, args=(self._process,), daemon=True).start()
 
