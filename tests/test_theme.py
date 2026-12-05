@@ -73,5 +73,44 @@ class BareDownStyleTests(unittest.TestCase):
         self.assertIn("text-decoration: underline;", rules["style.link"])
 
 
+class CursorFlairTests(unittest.TestCase):
+    """The Howl theme of the frame draws the cursor and the extra carets in every shape of ogmkdev_cursor_style."""
+
+    NAMES = ("cursor", "block_cursor", "underline_cursor",
+             "inactive_cursor", "inactive_block_cursor", "inactive_underline_cursor")
+
+    def test_the_theme_defines_every_shape_with_and_without_focus(self):
+        from ogmkdev.frame.theme import howl_css
+        for mode in theme.MODES:
+            for scheme in theme.SCHEMES:
+                css = howl_css(mode, scheme)
+                for name in self.NAMES:
+                    self.assertRegex(css, rf"(?m)^flair\.{name} \{{.*shape: (pipe|rectangle|underline);.*\}}$",
+                                     f"{mode}/{scheme} {name}")
+
+    def test_the_cursor_is_seen_on_the_background_and_on_the_current_line(self):
+        from ogmkdev.frame.theme import caret_colours
+        for mode in theme.MODES:
+            for scheme in theme.SCHEMES:
+                colors = theme.palette(mode, scheme)
+                caret = caret_colours(colors)
+                for background in ("background", "current_line"):
+                    self.assertGreaterEqual(theme.contrast_ratio(caret["active"], colors[background]), 4.5,
+                                            f"{mode}/{scheme} active on {background}")
+                    self.assertGreaterEqual(theme.contrast_ratio(caret["inactive"], colors[background]), 3.0,
+                                            f"{mode}/{scheme} dimmed on {background}")
+                self.assertGreaterEqual(theme.contrast_ratio(caret["text"], caret["active"]), 4.5,
+                                        f"{mode}/{scheme}: the letter under a block")
+
+    def test_the_cursor_without_focus_is_dimmer_than_with_it(self):
+        from ogmkdev.frame.theme import caret_colours
+        for mode in theme.MODES:
+            for scheme in theme.SCHEMES:
+                colors = theme.palette(mode, scheme)
+                caret = caret_colours(colors)
+                self.assertLess(theme.contrast_ratio(caret["inactive"], colors["background"]),
+                                theme.contrast_ratio(caret["active"], colors["background"]), f"{mode}/{scheme}")
+
+
 if __name__ == "__main__":
     unittest.main()

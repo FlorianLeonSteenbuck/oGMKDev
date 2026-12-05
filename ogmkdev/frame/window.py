@@ -973,6 +973,15 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.editors.options(path, syntax, current_line)
         self._apply_change_colours()
         self._apply_todo_colours()
+        self._apply_cursor()
+
+    def _apply_cursor(self) -> None:
+        """The shape of the cursor and of the extra carets, and whether it blinks: the ogmkdev_cursor_style and
+        ogmkdev_cursor_blink settings (blinking is Howl's 500 ms, or steady)."""
+        store = SettingsStore(self.folder)
+        folder_path = os.path.join(self.folder, "_")
+        blink = store.value("ogmkdev_cursor_blink", folder_path)
+        self.editors.cursor_style(store.value("ogmkdev_cursor_style", folder_path), 0 if blink == "off" else 500)
 
     def _apply_todo_colours(self) -> None:
         """The styles of the TODO words: the project's ogmkdev_todo_* settings, the standard style and one per keyword."""

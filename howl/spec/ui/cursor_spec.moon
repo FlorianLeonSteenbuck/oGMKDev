@@ -16,10 +16,73 @@ describe 'Cursor', ->
     it 'is "line" by default', ->
       assert.equal 'line', cursor.style
 
-    it 'raises an error if set to anything else than "block" or "line"', ->
+    it 'raises an error if set to anything else than "line", "block" or "underline"', ->
       cursor.style = 'block'
+      cursor.style = 'underline'
       cursor.style = 'line'
       assert.raises 'foo', -> cursor.style = 'foo'
+
+    describe 'the flair that draws the cursor', ->
+      raw = editor.view.cursor -- the aullar cursor
+
+      before_each ->
+        raw.blink_interval = 0
+        cursor.style = 'line'
+
+      after_each ->
+        cursor.style = 'line'
+        raw.active = false
+        raw.blink_interval = 500
+
+      it 'has the shape of the style while the editor has the focus', ->
+        raw.active = true
+        for style, name in pairs {line: 'cursor', block: 'block_cursor', underline: 'underline_cursor'}
+          cursor.style = style
+          assert.equal name, raw._flair
+
+      it 'keeps the shape of the style, dimmed, when the editor has no focus', ->
+        raw.active = false
+        for style, name in pairs {
+          line: 'inactive_cursor', block: 'inactive_block_cursor', underline: 'inactive_underline_cursor'
+        }
+          cursor.style = style
+          assert.equal name, raw._flair
+
+      it 'follows the focus without changing the style', ->
+        cursor.style = 'block'
+        raw.active = true
+        assert.equal 'block_cursor', raw._flair
+        raw.active = false
+        assert.equal 'inactive_block_cursor', raw._flair
+        raw.active = true
+        assert.equal 'block_cursor', raw._flair
+        assert.equal 'block', cursor.style
+
+      it 'is the inactive one in an editor that never had the focus', ->
+        other = Editor Buffer howl.mode.by_name 'default'
+        assert.equal 'inactive_cursor', other.view.cursor._flair
+        other.view.cursor.style = 'underline'
+        assert.equal 'inactive_underline_cursor', other.view.cursor._flair
+
+    describe 'the cursor_style variable', ->
+      after_each -> howl.config.cursor_style = 'line'
+
+      it 'sets the style of the editors', ->
+        howl.config.cursor_style = 'block'
+        assert.equal 'block', cursor.style
+        howl.config.cursor_style = 'underline'
+        assert.equal 'underline', cursor.style
+        howl.config.cursor_style = 'line'
+        assert.equal 'line', cursor.style
+
+      it 'is one of "line", "block" and "underline"', ->
+        assert.raises 'Illegal option', -> howl.config.cursor_style = 'triangle'
+        assert.equal 'line', howl.config.cursor_style
+
+      it 'is the style of an editor that is made later', ->
+        howl.config.cursor_style = 'block'
+        other = Editor Buffer howl.mode.by_name 'default'
+        assert.equal 'block', other.cursor.style
 
   describe '.pos', ->
     before_each ->

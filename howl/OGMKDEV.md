@@ -75,6 +75,18 @@ Howl window: one editor view per instance, started with the files on the command
 - `HOWL_EMBED_STATUS` (`lib/howl/application.moon`) answers a tab-separated line for the frame: path, `line:column`, mode,
   state, number of carets, and `column` while column mode is on. The frame shows the last two in its status line.
 
+## Cursor shape (lib/aullar/cursor.moon)
+
+- The cursor has three styles, `line`, `block` and `underline` (`cursor.style`, the Howl variable `cursor_style`, the aullar
+  option `cursor_style`). Each style has two flairs, one while the editor has the focus and one without it: `cursor`,
+  `block_cursor`, `underline_cursor` and `inactive_cursor`, `inactive_block_cursor`, `inactive_underline_cursor`. The editor
+  without the focus keeps the shape (the old red outline box for every shape is gone); the extra carets of a multiple selection
+  are drawn with the flair of the cursor, and a change of the style or of the focus draws the lines of all carets again.
+- A theme defines the flairs as CSS (`flair.block_cursor { shape: rectangle; background-color: ...; color: ...; }`); the frame's
+  Howl theme (`ogmkdev/frame/theme.py`) does, from its palette. Without a theme the defaults of `cursor.moon` apply.
+- `HOWL_EMBED_API.cursor_style` (called by the frame's `HowlEditors.cursor_style`) sets the style and the blink interval from
+  `ogmkdev_cursor_style` and `ogmkdev_cursor_blink`, and answers what holds now as `style<TAB>interval`.
+
 ## Howl as a library (libhowl.so)
 
 `src/embed.c` builds Howl into `libhowl.so`. A GTK 4 program loads it and gives it a container

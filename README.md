@@ -62,6 +62,11 @@ grammar or language server. Every language here is implemented in this repositor
   Right panel: empty until a tab is dragged there (or moved there with the tab menu).
 - Editors in panes; the status line shows the cursor, the mode, and whether the file is modified, and with several
   carets how many there are (`3 carets`) and whether column mode is on (`column mode`).
+- **Cursor shape**: Settings > Editor > Cursor sets the shape of the cursor and of the extra carets of a multiple selection to a
+  line (the default), a block (the letter under it in the colour of the background) or an underline
+  (`ogmkdev_cursor_style = line | block | underline`), and whether it blinks (`ogmkdev_cursor_blink = on | off`). An editor without
+  the focus keeps the shape and dims it (the block becomes its outline), so it never shows another kind of cursor than the chosen
+  one. The colours come from the palette of light and dark mode (`cursor_flairs` in `ogmkdev/frame/theme.py`).
 - EditorConfig applied on open and on save: indent, tab width, line endings, charset, trailing whitespace,
   final newline. A saved file that differs from its EditorConfig is written again, and the editor reloads
   it. Scoping keys: `ogmkdev_language`, `ogmkdev_dialect`.

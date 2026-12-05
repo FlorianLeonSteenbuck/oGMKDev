@@ -28,6 +28,40 @@ HOWL_STYLE_FONTS = {
 }
 
 
+def _mix(first: str, second: str, weight: float) -> str:
+    """The colour ``weight`` of the way from ``first`` to ``second`` (both #RRGGBB)."""
+    one = [int(first[i:i + 2], 16) for i in (1, 3, 5)]
+    two = [int(second[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(a + (b - a) * weight):02X}" for a, b in zip(one, two))
+
+
+def caret_colours(colors: Dict[str, str]) -> Dict[str, str]:
+    """The colours of the cursor: ``active`` is the text colour, ``inactive`` (an editor without focus) is the same colour
+    dimmed towards the background, so the cursor keeps its shape and is still seen."""
+    return {"active": colors["foreground"], "inactive": _mix(colors["foreground"], colors["background"], 0.4),
+            "text": colors["background"]}
+
+
+def cursor_flairs(colors: Dict[str, str]) -> list:
+    """The flair rules of the cursor and the extra carets, in the three shapes of ogmkdev_cursor_style, active and not: the
+    line, the block (the letter under it in the colour of the background) and the underline; without focus the line and the
+    underline are dimmed, the block is its outline."""
+    caret = caret_colours(colors)
+    return [
+        f"flair.cursor {{ shape: pipe; border-color: {caret['active']}; width: 2; height: text; minimum-width: 2; }}",
+        f"flair.block_cursor {{ shape: rectangle; background-color: {caret['active']}; color: {caret['text']}; "
+        f"height: text; minimum-width: letter; }}",
+        f"flair.underline_cursor {{ shape: underline; border-color: {caret['active']}; width: 2; height: text; "
+        f"minimum-width: letter; }}",
+        f"flair.inactive_cursor {{ shape: pipe; border-color: {caret['inactive']}; width: 2; height: text; "
+        f"minimum-width: 2; }}",
+        f"flair.inactive_block_cursor {{ shape: rectangle; border-color: {caret['inactive']}; width: 1; height: text; "
+        f"minimum-width: letter; }}",
+        f"flair.inactive_underline_cursor {{ shape: underline; border-color: {caret['inactive']}; width: 1; "
+        f"height: text; minimum-width: letter; }}",
+    ]
+
+
 def frame_css(mode: str, scheme: str) -> str:
     colors = palettes.palette(mode, scheme)
     return palettes.css(colors) + "\n" + "\n".join([
@@ -66,6 +100,7 @@ def howl_css(mode: str, scheme: str) -> str:
         # the edge line (eclipse-style margin) at the column of the file's max_line_length
         f"flair.edge_line {{ shape: pipe; border-color: {colors['gutter_foreground']}; width: 1px; }}",
         f"flair.list-selection {{  shape: rectangle; background-color: {colors['selection']}; }}",
+        *cursor_flairs(colors),
         # the editor is the editing surface only: no title bar, no processes, activity or inspection
         # indicators; the cursor position (footer) stays
         # GTK 4 CSS has no display property: the extra indicators are made empty and transparent

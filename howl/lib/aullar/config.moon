@@ -94,6 +94,11 @@ define_options = ->
       default: 500
     },
 
+    cursor_style: {
+      type: 'string',
+      default: 'line'
+    },
+
     scroll_speed_x: {
       type: 'number',
       default: 250

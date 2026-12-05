@@ -104,6 +104,9 @@ SCHEMA: Tuple[Setting, ...] = (
     Setting("insert_final_newline", "Final newline", "Editor / Files", "bool", "true"),
     Setting("ogmkdev_autosave", "Autosave while typing (--autosave starts it on)", "Editor / Behaviour", "choice",
             "off", ("on", "off")),
+    Setting("ogmkdev_cursor_style", "Cursor shape (the extra carets of a multiple selection have it too; an editor "
+            "without focus keeps it, dimmed)", "Editor / Cursor", "choice", "line", ("line", "block", "underline")),
+    Setting("ogmkdev_cursor_blink", "Cursor blinks", "Editor / Cursor", "choice", "on", ("on", "off")),
     Setting("ogmkdev_appearance", "Light or dark colours (the --mode option of the start overrides it)",
             "Colors / Appearance", "choice", "light", ("light", "dark")),
     Setting("ogmkdev_syntax_highlight", "Syntax highlighting", "Colors / Syntax", "choice", "on", ("on", "off")),

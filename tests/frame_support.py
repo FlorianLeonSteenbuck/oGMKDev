@@ -17,6 +17,9 @@ try:
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf  # noqa: E402
+
     from ogmkdev.frame.howl import LIBRARY  # noqa: E402
     from ogmkdev.frame.window import Frame  # noqa: E402
 
@@ -127,6 +130,34 @@ class FrameTestCase(unittest.TestCase):
         frame.open_file(path)
         self.assertTrue(pump_until(lambda: (frame.editors.status() or {}).get("path") == path, timeout=10),
                         f"{path} is not the current editor")
+
+
+class Pixels:
+    """The pixels of a widget as GTK draws it (no screenshot tool, no window manager): ``pixels[x, y]`` is (red, green, blue)."""
+
+    def __init__(self, pixbuf) -> None:
+        self.width, self.height = pixbuf.get_width(), pixbuf.get_height()
+        self._data = pixbuf.get_pixels()
+        self._stride = pixbuf.get_rowstride()
+        self._channels = pixbuf.get_n_channels()
+
+    def __getitem__(self, position):
+        x, y = position
+        offset = y * self._stride + x * self._channels
+        return self._data[offset], self._data[offset + 1], self._data[offset + 2]
+
+
+def window_pixels(widget) -> "Pixels":
+    """The widget (usually the frame) as it is drawn now, rendered by GTK itself."""
+    gi.require_version("Gsk", "4.0")
+    paintable = Gtk.WidgetPaintable.new(widget)
+    snapshot = Gtk.Snapshot()
+    paintable.snapshot(snapshot, widget.get_width(), widget.get_height())
+    texture = widget.get_native().get_renderer().render_texture(snapshot.to_node(), None)
+    loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+    loader.write_bytes(texture.save_to_png_bytes())
+    loader.close()
+    return Pixels(loader.get_pixbuf())
 
 
 def x11_origin(frame):

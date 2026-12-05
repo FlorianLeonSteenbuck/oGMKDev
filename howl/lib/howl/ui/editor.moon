@@ -46,6 +46,7 @@ editor_config_vars = {
 
 aullar_config_vars = {
   cursor_blink_interval: 'cursor_blink_interval'
+  cursor_style: 'cursor_style'
   scroll_speed_x: 'scroll_speed_x'
   scroll_speed_y: 'scroll_speed_y'
   indent: 'view_indent'
@@ -1747,6 +1748,16 @@ with config
     description: 'The rate at which the cursor blinks (ms, 0 disables)'
     default: 500
     type_of: 'number'
+
+  .define
+    name: 'cursor_style'
+    description: 'The shape of the cursor and of the extra carets'
+    default: 'line'
+    options: {
+      { 'line', 'A thin vertical line before the character' }
+      { 'block', 'A block over the character' }
+      { 'underline', 'A line under the character' }
+    }
 
   .define
     name: 'scroll_speed_y'

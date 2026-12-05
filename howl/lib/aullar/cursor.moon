@@ -27,13 +27,44 @@ flair.define_default 'block_cursor', {
   min_width: 'letter'
 }
 
+flair.define_default 'underline_cursor', {
+  type: flair.UNDERLINE,
+  foreground: '#000000',
+  line_width: 2,
+  height: 'text',
+  min_width: 'letter'
+}
+
+-- A cursor of an editor that has no focus keeps the shape of the active one, dimmed: a thin line, the outline of
+-- the block, a thinner underline
 flair.define_default 'inactive_cursor', {
   type: flair.RECTANGLE,
-  foreground: '#cc3333',
-  min_width: 5,
+  background: '#808080',
+  width: 1.5,
+  height: 'text',
+}
+
+flair.define_default 'inactive_block_cursor', {
+  type: flair.RECTANGLE,
+  foreground: '#808080',
   line_width: 1,
   height: 'text',
   min_width: 'letter'
+}
+
+flair.define_default 'inactive_underline_cursor', {
+  type: flair.UNDERLINE,
+  foreground: '#808080',
+  line_width: 1,
+  height: 'text',
+  min_width: 'letter'
+}
+
+-- the flairs of each style: while the editor is active, and while it is not
+STYLE_FLAIRS = {
+  line: {'cursor', 'inactive_cursor'}
+  block: {'block_cursor', 'inactive_block_cursor'}
+  underline: {'underline_cursor', 'inactive_underline_cursor'}
 }
 
 {:max, :min, :abs} = math
@@ -59,7 +90,7 @@ Cursor = {
     @_showing = true
     @_sticky_x = nil
     @_style = 'line'
-    @_flair = 'cursor'
+    @_update_flair!
 
   properties: {
     display_line: => @view.display_lines[@line]
@@ -68,16 +99,11 @@ Cursor = {
     style: {
       get: => @_style
       set: (style) =>
+        error 'Invalid style ' .. tostring(style), 2 unless STYLE_FLAIRS[style]
         return if style == @_style
-        if style == 'block'
-          @_flair = 'block_cursor'
-        elseif style == 'line'
-          @_flair = 'cursor'
-        else
-          error 'Invalid style ' .. style, 2
-
         @_style = style
-        @_refresh_current_line!
+        @_update_flair!
+        @_refresh_carets!
     }
 
     blink_interval: {
@@ -108,23 +134,15 @@ Cursor = {
       get: => @_active
       set: (active) =>
         return if active == @_active
+        @_active = active
+        @_update_flair!
         if active
-          @_flair = @_prev_flair if @_prev_flair
           @_enable_blink!
           @_showing = true
         else
           @_disable_blink!
-
-          if @show_when_inactive
-            @_prev_flair = @_flair
-            @_flair = 'inactive_cursor'
-            @_showing = true
-          else
-            @_prev_flair = @_flair
-            @_showing = false
-
-        @_active = active
-        @_refresh_current_line!
+          @_showing = @show_when_inactive
+        @_refresh_carets!
     }
 
     in_view: =>
@@ -147,6 +165,12 @@ Cursor = {
 
   destroy: =>
     @_disable_blink!
+
+  has_style: (style) => STYLE_FLAIRS[style] != nil
+
+  -- the flair of the style, in its active or inactive form
+  _update_flair: =>
+    @_flair = STYLE_FLAIRS[@_style][@_active and 1 or 2]
 
   ensure_in_view: =>
     return if @in_view
@@ -444,6 +468,13 @@ Cursor = {
       if callbacks.unregister @_blink_cb_handle
         C.g_source_remove @blink_cb_id
       @_blink_cb_handle = nil
+
+  -- the shape or the focus changed: every caret is drawn again, the cursor and the extra carets on other lines
+  _refresh_carets: =>
+    if @view\has_extra_carets!
+      @view\_draw!
+    else
+      @_refresh_current_line!
 
   _refresh_current_line: =>
     cur_line = @buffer_line

@@ -321,6 +321,15 @@ class Application extends PropertyObject
         }, '\t'
       ''
 
+    -- the shape of the cursor and of the extra carets, and whether it blinks, tab separated: the style (line, block or
+    -- underline) and the blink interval in milliseconds (0 is steady). Given as the argument they are set first, an empty
+    -- argument only asks; the answer is what holds now
+    api.cursor_style = (argument) ->
+      style, blink = argument\match '^(%a*)\t?(%d*)$'
+      pcall -> config.cursor_style = style if style and style != ''
+      pcall -> config.cursor_blink_interval = tonumber(blink) if blink and blink != ''
+      "#{config.cursor_style}\t#{config.cursor_blink_interval}"
+
     -- the style name at a byte offset of a file's buffer as it is now (argument "path<TAB>offset"): unlike
     -- HOWL_EMBED_STYLE_AT the styling is not made first, so it tells what the view has
     api.style_now = (argument) ->

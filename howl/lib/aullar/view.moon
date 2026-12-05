@@ -93,6 +93,7 @@ View = {
     @cursor = Cursor @, @selection
     @_extra_carets = {}
     @cursor.show_when_inactive = @config.view_show_inactive_cursor
+    @cursor.style = @config.cursor_style if @cursor\has_style @config.cursor_style
     @cursor.blink_interval = @config.cursor_blink_interval
 
     @gutter = Gutter @, config
@@ -1079,6 +1080,9 @@ View = {
 
     elseif option == 'cursor_blink_interval'
       @cursor.blink_interval = val
+
+    elseif option == 'cursor_style'
+      @cursor.style = val if @cursor\has_style val
 
     elseif option == 'scroll_speed_y' or option == 'scroll_speed_x'
       @[option] = val

@@ -145,6 +145,18 @@ class Editors:
                                        -1 if current_line is None else int(current_line))
         return None if state < 0 else (bool(state & 1), bool(state & 2))
 
+    CURSOR_STYLES = ("line", "block", "underline")
+
+    def cursor_style(self, style: str = "", blink: Optional[int] = None) -> Optional[Tuple[str, int]]:
+        """The shape of the cursor of every editor, and of its extra carets (``line``, ``block`` or ``underline``), and the
+        blink interval in milliseconds (0 is steady); a part that is left out stays as it is. Returns what holds now as
+        (style, interval), None when the library has no such call."""
+        answer = self.call("cursor_style", f"{style}\t{'' if blink is None else max(0, int(blink))}")
+        fields = (answer or "").split("\t")
+        if len(fields) != 2 or fields[0] not in self.CURSOR_STYLES or not fields[1].isdigit():
+            return None
+        return fields[0], int(fields[1])
+
     def change_colours(self, added: str, modified: str, deleted: str) -> bool:
         """The colours of the change stripes in the gutters, as #RRGGBB for added, modified and deleted lines."""
         return self._lib.howl_change_colours(added.encode(), modified.encode(), deleted.encode()) == 0
