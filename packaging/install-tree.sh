@@ -23,6 +23,11 @@ install -d "$ROOT/usr/bin" "$ROOT$LIBDIR/ogmkdev" "$ROOT/usr/share/ogmkdev/howl"
            "$ROOT/usr/share/doc/ogmkdev"
 cp -r "$HERE/ogmkdev" "$ROOT/usr/share/ogmkdev/"
 find "$ROOT/usr/share/ogmkdev" -name __pycache__ -type d -prune -exec rm -rf {} +
+# The build stamp (which commit, and whether the tree had changes the commit does not have). A checkout writes a fresh one; a tree
+# without .git (the RPM's unpacked source) keeps the stamp that build-rpm.sh put into the source archive.
+if [ -e "$HERE/.git" ]; then
+  sh "$HERE/packaging/build-stamp.sh" "$HERE" > "$ROOT/usr/share/ogmkdev/ogmkdev/_build.py"
+fi
 install -m 0755 "$HERE/howl/src/libhowl.so" "$ROOT$LIBDIR/ogmkdev/libhowl.so"
 for part in lib bundles share fonts; do
   if [ -d "$HERE/howl/$part" ]; then

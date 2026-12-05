@@ -1,6 +1,10 @@
 {
   ------------------------------------------------------------------------------
   -- Default bindings
+  --
+  -- ogmkdev: there is no command line here, so no key opens a prompt, and the frame builds no bar in its place. Ctrl+O
+  -- (Open dialog) and Ctrl+S (Save) are the frame's; searching in a file goes by the word at the cursor (Ctrl+period and
+  -- Ctrl+comma), by multiple carets (Ctrl+Alt+J), and the project has its own search.
   ------------------------------------------------------------------------------
 
   editor: {
@@ -41,25 +45,19 @@
     ctrl_end:          'cursor-eof'
     ctrl_shift_end:    'cursor-eof-extend'
 
-    ctrl_b:            'switch-buffer'
     ctrl_c:            'editor-copy'
     ctrl_d:            'editor-duplicate-current'
     ctrl_shift_e:      'cursor-goto-inspection'
-    ctrl_f:            'buffer-search-forward'
-    ctrl_r:            'buffer-search-backward'
     ctrl_comma:        'buffer-search-word-backward'
     ctrl_period:       'buffer-search-word-forward'
-    ctrl_g:            'buffer-grep'
     ctrl_i:            'editor-indent'
     ctrl_k:            'editor-delete-to-end-of-line'
     ctrl_shift_k:      'editor-delete-line'
     ctrl_n:            'new-buffer'
     ctrl_w:            'buffer-close'
     ctrl_shift_i:      'editor-indent-all'
-    ctrl_h:            'buffer-replace'
     ctrl_s:            'save'
     ctrl_v:            'editor-paste'
-    ctrl_shift_v:      'editor-paste..'
 
     ctrl_x:            'editor-cut'
     ctrl_z:            'editor-undo'
@@ -73,7 +71,6 @@
 
     ctrl_a:            'editor-select-all'
 
-    alt_s:             'buffer-structure'
     alt_q:             'editor-reflow-paragraph'
 
     ctrl_left:         'cursor-word-left'
@@ -83,7 +80,6 @@
 
     'ctrl_<':          'navigate-back'
     'ctrl_>':          'navigate-forward'
-    'alt_<':           'navigate-go-to'
 
     ctrl_shift_left:   'cursor-word-left-extend'
     ctrl_shift_right:  'cursor-word-right-end-extend'
@@ -93,17 +89,16 @@
     ctrl_shift_d:      'vc-diff-file'
     ctrl_alt_d:        'vc-diff'
 
-    alt_g:             'cursor-goto-line'
 
     ctrl_alt_j:        'editor-select-next-occurrence'
     ctrl_shift_alt_j:  'editor-select-all-occurrences'
     ctrl_alt_up:       'editor-add-caret-above'
     ctrl_alt_down:     'editor-add-caret-below'
+    shift_alt_up:      'editor-add-caret-above'
+    shift_alt_down:    'editor-add-caret-below'
+    shift_alt_i:       'editor-split-selection-into-lines'
   }
 
-  ctrl_o:           'open'
-  ctrl_shift_o:     'open-recent'
-  ctrl_shift_r:     'exec'
 
   'ctrl_-':         'zoom-out'
   'ctrl_+':         'zoom-in'
@@ -120,24 +115,18 @@
     osx:
       editor: {
         meta_a:            'editor-select-all'
-        meta_b:            'switch-buffer'
         meta_c:            'editor-copy'
         meta_d:            'editor-duplicate-current'
-        meta_f:            'buffer-search-forward'
-        meta_r:            'buffer-search-backward'
         meta_comma:        'buffer-search-word-backward'
         meta_period:       'buffer-search-word-forward'
-        meta_g:            'buffer-grep'
         meta_i:            'editor-indent'
         meta_k:            'editor-delete-to-end-of-line'
         meta_shift_k:      'editor-delete-line'
         meta_shift_i:      'editor-indent-all'
-        meta_h:            'buffer-replace'
         meta_n:            'new-buffer'
         meta_w:            'buffer-close'
         meta_s:            'save'
         meta_v:            'editor-paste'
-        meta_shift_v:      'editor-paste..'
         meta_x:            'editor-cut'
         meta_z:            'editor-undo'
         meta_Z:            'editor-redo'
@@ -146,10 +135,8 @@
         meta_insert:       'editor-copy'
         meta_return:       'editor-newline-below'
         meta_shift_return: 'editor-newline-above'
-        'meta_<':          'navigate-go-to'
 
 
-        ctrl_shift_s:      'buffer-structure'
         ctrl_q:            'editor-reflow-paragraph'
 
         meta_up:           'editor-scroll-up'
@@ -167,11 +154,8 @@
         ctrl_shift_d:      'vc-diff-file'
         ctrl_meta_d:       'vc-diff'
 
-        ctrl_g:            'cursor-goto-line'
       }
 
-      meta_o:           'open'
-      meta_shift_o:     'open-recent'
       meta_q:           'quit'
 
       'meta_-':         'zoom-out'

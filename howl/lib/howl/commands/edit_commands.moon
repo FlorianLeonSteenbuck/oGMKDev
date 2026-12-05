@@ -1,185 +1,66 @@
 -- Copyright 2012-2015 The Howl Developers
 -- License: MIT (see LICENSE.md at the top-level directory of the distribution)
 
-{:activities, :app, :command, :interact, :timer} = howl
-{:ActionBuffer, :BufferPopup, :MenuPopup, :icon, :markup} = howl.ui
+{:activities, :app, :command} = howl
 {:Process} = howl.io
+
+-- Searches take their text from the text of the command, as in "buffer-search-forward foo" (Howl has no command line to
+-- type it into, and the frame builds no search bar: a script or a key map gives the text). The word searches use the word at
+-- the cursor without text.
+word_to_search = (opts) ->
+  return opts.text unless opts.text.is_empty
+  word = app.editor.current_context.word.text
+  word unless word.is_empty
 
 command.register
   name: 'buffer-search-forward',
-  description: 'Start an interactive forward search'
-  input: (opts) -> interact.forward_search prompt: opts.prompt, text: opts.text
-  handler: (commit) ->
-    app.editor.searcher\commit! if commit
+  description: 'Jump to the next match of a text, as in "buffer-search-forward foo"'
+  input: (opts) -> opts.text unless opts.text.is_empty
+  handler: (text) ->
+    searcher = app.editor.searcher
+    searcher\forward_to text
+    searcher\commit!
 
 command.register
   name: 'buffer-search-backward',
-  description: 'Start an interactive backward search'
-  input: (opts) -> interact.backward_search prompt: opts.prompt, text: opts.text
-  handler: (commit) ->
-    app.editor.searcher\commit! if commit
+  description: 'Jump to the previous match of a text, as in "buffer-search-backward foo"'
+  input: (opts) -> opts.text unless opts.text.is_empty
+  handler: (text) ->
+    searcher = app.editor.searcher
+    searcher\backward_to text
+    searcher\commit!
 
 command.register
   name: 'buffer-search-word-forward',
-  description: 'Jump to next occurence of word at cursor'
-  input: (opts) ->
-    current_word = app.editor.current_context.word.text or opts.text
-    interact.forward_search_word prompt: opts.prompt, text: current_word
-  handler: (commit) ->
-    app.editor.searcher\commit! if commit
+  description: 'Jump to the next occurence of the word at the cursor (or of the given word)'
+  input: word_to_search
+  handler: (word) ->
+    searcher = app.editor.searcher
+    searcher\forward_to word, 'word', false
+    searcher\commit!
 
 command.register
   name: 'buffer-search-word-backward',
-  description: 'Jump to previous occurence of word at cursor'
-  input: (opts) ->
-    current_word = app.editor.current_context.word.text or opts.text
-    interact.backward_search_word prompt: opts.prompt, text: current_word
-  handler: (commit) ->
-    app.editor.searcher\commit! if commit
+  description: 'Jump to the previous occurence of the word at the cursor (or of the given word)'
+  input: word_to_search
+  handler: (word) ->
+    searcher = app.editor.searcher
+    searcher\backward_to word, 'word', false
+    searcher\commit!
 
 command.register
   name: 'buffer-repeat-search',
   description: 'Repeat the last search'
   handler: -> app.editor.searcher\repeat_last!
 
-selected_chunk = ->
-  editor = app.editor
-  return if editor.selection.empty
-  start_pos, end_pos = editor.selection\range!
-  editor.buffer\chunk start_pos, end_pos - 1
-
-do_replacement = (replacement) ->
-  editor = app.editor
-  buffer = editor.buffer
-  app.editor\with_position_restored ->
-    buffer\as_one_undo ->
-      buffer\chunk(replacement.replacement_start_pos, replacement.replacement_end_pos).text = replacement.replacement_text
-
-  log.info "Replaced #{replacement.replacement_count} instances"
-
-command.register
-  name: 'buffer-replace'
-  description: 'Replace text (within selection or globally)'
-  input: (opts)->
-    with opts.help
-      \add_keys ctrl_r: 'Switch to <command_name>buffer-replace-regex</>'
-      \add_keys enter: 'Apply all replacements'
-    buffer = app.editor.buffer
-    selection = selected_chunk!
-    replacement = interact.buffer_search
-      prompt: opts.prompt
-      text: if not opts.text or opts.text.is_empty then '/' else opts.text
-      help: opts.help
-      title: "Replacements in #{buffer.title}"
-      editor: app.editor
-      :buffer
-      find: (text, query, start) -> text\ufind query, start, true
-      replace: (_, _, _, replacement) -> replacement
-      chunk: selection
-      cancel_for_keymap:
-        ctrl_r: (args) ->
-          if selection
-            app.editor.selection\select selection.start_pos, selection.end_pos
-          howl.command.run 'buffer-replace-regex ' .. args.text
-
-    replacement
-
-  handler: (replacement) ->
-    do_replacement(replacement) if replacement
-
-command.register
-  name: 'buffer-replace-regex',
-  description: 'Replace text using regular expressions (within selection or globally)'
-  input: (opts) ->
-    with opts.help
-      \add_keys ctrl_h: 'Switch to <command_name>buffer-replace</>'
-      \add_keys enter: 'Apply all replacements'
-      \add_section
-        header: ''
-        text: 'The pattern uses PCRE syntax and replacement may contain backreferences such as <string>"\\1"</string>'
-    buffer = app.editor.buffer
-    selection = selected_chunk!
-    replacement = interact.buffer_search
-      prompt: opts.prompt
-      text: if not opts.text or opts.text.is_empty then '/' else opts.text
-      help: opts.help
-      title: "Regex replacements in #{buffer.title}"
-      editor: app.editor
-      :buffer
-      parse_line: (line) -> line.text
-      parse_query: (query) ->
-        status, query = pcall -> r query
-        return query if status
-        error 'Invalid regular expression', 0
-      find: (text, regex, start) ->
-        match = table.pack regex\find text, start
-        captures = [match[idx + 2] for idx = 1, (regex.capture_count or 0)]
-        match[1], match[2], captures
-      replace: (chunk, match_info, query, replacement) ->
-        captures = match_info
-        result = replacement\gsub '(\\%d+)', (ref) ->
-          ref_idx = tonumber(ref\sub(2))
-          if ref_idx > 0
-            return captures[ref_idx] or ''
-          elseif ref_idx == 0
-            return chunk.text
-          return ''
-        return result
-
-      chunk: selection
-      cancel_for_keymap:
-        binding_for:
-          'buffer-replace': (args) ->
-            if selection
-              app.editor.selection\select selection.start_pos, selection.end_pos
-            howl.command.run 'buffer-replace ' .. args.text
-
-    replacement
-
-  handler: (replacement) ->
-    do_replacement(replacement) if replacement
-
-command.register
-  name: 'editor-paste..',
-  description: 'Paste a selected clip from the clipboard at the current position'
-  input: interact.select_clipboard_item
-  handler: (clip) -> app.editor\paste :clip
-
-
--- goes to the language server's locations from method for the symbol at the
--- cursor, letting you pick one if there are several, or calls fallback without
--- a language server's answer
-
-
-
-
-
-
-
--- the targets offered by `goto`, with the server capability each needs. The
--- icons are named after the commands.
-goto_targets = {
-  { label: 'Definition', cmd: 'goto-definition', provider: 'definitionProvider' }
-  { label: 'Declaration', cmd: 'goto-declaration', provider: 'declarationProvider' }
-  { label: 'Type definition', cmd: 'goto-type-definition', provider: 'typeDefinitionProvider' }
-  { label: 'Implementation', cmd: 'goto-implementation', provider: 'implementationProvider' }
-  { label: 'References', cmd: 'goto-reference', provider: 'referencesProvider' }
-}
-
-icon.define_default 'goto-definition', 'nerd-cod-target'
-icon.define_default 'goto-declaration', 'nerd-cod-symbol-interface'
-icon.define_default 'goto-type-definition', 'nerd-cod-symbol-class'
-icon.define_default 'goto-implementation', 'nerd-cod-type-hierarchy-sub'
-icon.define_default 'goto-reference', 'nerd-cod-references'
-
-
 command.register
   name: 'buffer-mode',
-  description: 'Set a specified mode for the current buffer'
-  input: (opts) -> interact.select_mode
-    buffer: app.editor.buffer
-    prompt: opts.prompt
-    text: opts.text
+  description: 'Set a specified mode for the current buffer, as in "buffer-mode python"'
+  input: (opts) ->
+    return if opts.text.is_empty
+    selected_mode = howl.mode.by_name opts.text
+    log.error "No such mode: #{opts.text}" unless selected_mode
+    selected_mode
 
   handler: (selected_mode) ->
     buffer = app.editor.buffer
@@ -188,12 +69,16 @@ command.register
 
 command.register
   name: 'cursor-goto-line'
-  description: 'Go to the specified line'
+  description: 'Go to the specified line (and column), as in "cursor-goto-line 42" or "cursor-goto-line 42:7"'
   input: (opts) ->
-    line_str = interact.read_text prompt: opts.prompt, text: opts.text
-    return tonumber line_str
+    line, column = opts.text\match '^%s*(%d+)%s*[:,]?%s*(%d*)%s*$'
+    return unless line
+    tonumber(line), tonumber(column) or 1
 
-  handler: (line_no) -> app.editor.cursor\move_to line: line_no, column: 1
+  handler: (line_no, column = 1) ->
+    editor = app.editor
+    line_no = math.max 1, math.min(line_no, #editor.buffer.lines)
+    editor.cursor\move_to line: line_no, column: column
 
 command.register
   name: 'cursor-goto-brace'
@@ -203,12 +88,12 @@ command.register
 
 command.register
   name: 'editor-replace-exec'
-  description: 'Replace selection with output of selection fed into external command'
+  description: 'Replace selection with output of selection fed into external command, as in "editor-replace-exec sort -u"'
   input: (opts) ->
-    chunk = app.editor.active_chunk
-    result = howl.interact.get_external_command!
-    return unless result
-    return chunk, result.working_directory, result.cmd
+    return if opts.text.is_empty
+    buffer = app.editor.buffer
+    working_directory = buffer.file and buffer.file.parent or buffer.directory or howl.io.File.home_dir
+    return app.editor.active_chunk, working_directory, opts.text
 
   handler: (chunk, working_directory, cmd) ->
     process = Process.open_pipe cmd, :working_directory, stdin: chunk.text

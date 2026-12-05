@@ -43,7 +43,7 @@ Scenarios run in a coroutine, with these helpers besides the usual globals:
       Presses keys, as a real keyboard (X keysym names, with modifiers).
   type_text 'text'
       Types text, as a real keyboard.
-  shot name, crop: 'window' | 'popup' | 'editor' | 'command_panel' | {x:, y:, width:, height:}, margin: 40
+  shot name, crop: 'window' | 'popup' | 'editor' | {x:, y:, width:, height:}, margin: 40
       Saves a screenshot, including any popup. A crop limits it to that part
       of the window, plus margin pixels around it (default 40, or 0 for a
       rectangle).

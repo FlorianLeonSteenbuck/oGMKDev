@@ -525,39 +525,36 @@ describe 'inspect', ->
       assert.equal 'foo', seen.word
 
   describe 'the cursor-goto-inspection command', ->
-    local editor, select_opts
+    local editor, command
 
     before_each ->
       editor = howl.app.editor
-      howl.app.editor = :buffer
-      howl.interact.select_location = (opts) -> select_opts = opts
+      howl.app.editor = buffer: buffer, cursor: {pos: 1}, highlight: spy.new ->
+      command = howl.command.get('cursor-goto-inspection')
+      buffer.text = 'line 1\nline 2\nline 3'
+      inspect.publish buffer, 'lsp', {
+        { line: 2, byte_start_col: 1, byte_end_col: 3, message: 'first\nmore' }
+        { line: 3, byte_start_col: 1, byte_end_col: 3, message: 'second' }
+      }
 
     after_each ->
       howl.app.editor = editor
-      howl.interact.select_location = nil
 
-    it 'lists the first line of the message for each inspection', ->
-      buffer.text = 'line 1\nline 2'
-      inspect.publish buffer, 'lsp', {
-        { line: 2, byte_start_col: 1, byte_end_col: 3, message: 'first\nmore' }
-        { line: 2, byte_start_col: 4, byte_end_col: 5, message: 'second' }
-      }
-      howl.command.get('cursor-goto-inspection').input {}
-      rows = [{item[1], tostring(item[2]), item[3]} for item in *select_opts.items]
-      assert.same { {'2', 'line 2', 'first'}, {'·', 'line 2', 'second'} }, rows
-
-    it 'previews the text of each inspection', ->
-      buffer.text = 'line 1\nline 2'
-      inspect.publish buffer, 'lsp', { { line: 2, byte_start_col: 1, byte_end_col: 3, message: 'm' } }
-      howl.command.get('cursor-goto-inspection').input {}
-      assert.equals 'li', select_opts.items[1].chunk.text
-
-    it 'goes to and highlights the chosen inspection', ->
-      buffer.text = 'line 1\nline 2'
-      inspect.publish buffer, 'lsp', { { line: 2, byte_start_col: 1, byte_end_col: 3, message: 'm' } }
-      cmd = howl.command.get('cursor-goto-inspection')
-      cmd.input {}
-      howl.app.editor = buffer: buffer, cursor: {}, highlight: spy.new ->
-      cmd.handler select_opts.items[1]
+    it 'goes to the first inspection after the cursor and highlights its text', ->
+      command.handler!
       assert.equals 8, howl.app.editor.cursor.pos
       assert.spy(howl.app.editor.highlight).was_called_with howl.app.editor, start_pos: 8, end_pos: 10
+
+    it 'goes on to the next inspection each time', ->
+      howl.app.editor.cursor.pos = 8
+      command.handler!
+      assert.equals 15, howl.app.editor.cursor.pos
+
+    it 'starts again at the first inspection after the last one', ->
+      howl.app.editor.cursor.pos = 15
+      command.handler!
+      assert.equals 8, howl.app.editor.cursor.pos
+
+    it 'asks for nothing: it takes no input', ->
+      assert.is_nil command.input
+

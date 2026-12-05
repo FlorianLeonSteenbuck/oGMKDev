@@ -1,7 +1,7 @@
 -- Copyright 2016 The Howl Developers
 -- License: MIT (see LICENSE.md at the top-level directory of the distribution)
 
-{:activities, :app, :bindings, :command, :config, :inspection, :interact, :log, :signal, :timer} = howl
+{:activities, :app, :bindings, :command, :config, :inspection, :log, :signal, :timer} = howl
 {:ActionBuffer, :BufferPopup, :highlight} = howl.ui
 {:Process, :process_output} = howl.io
 {:pcall} = _G
@@ -474,46 +474,32 @@ command.register
     if editor
       update_inspections_display editor
 
+-- Goes to the next inspection of the buffer after the cursor, from the last one to the first (Howl shows no list to pick
+-- from: the frame has its own list of the problems)
 command.register
   name: 'cursor-goto-inspection'
-  description: 'Goes to a specific inspection in the current buffer'
-  input: (opts) ->
+  description: 'Goes to the next inspection in the current buffer'
+  handler: ->
     editor = app.editor
     buffer = editor.buffer
-    inspections = buffer.markers\find(name: 'inspection')
+    inspections = [i for i in *buffer.markers\find(name: 'inspection')]
     unless #inspections > 0
       log.info "No inspections for the current buffer"
-      return nil
+      return
 
-    items = {}
-
-    last_lnr = 0
+    table.sort inspections, (a, b) -> a.start_offset < b.start_offset
+    cursor_pos = editor.cursor.pos
+    target = inspections[1]
     for i in *inspections
-      -- the marker's end is exclusive, the chunk's inclusive
-      chunk = buffer\chunk i.start_offset, i.end_offset - 1
-      l = buffer.lines\at_pos i.start_offset
-      message = (i.message or '')\match('^[^\n]*')
-      append items, {
-        if l.nr == last_lnr then '·' else tostring(l.nr),
-        l.chunk,
-        message,
-        :chunk,
-        popup: popup_text {{message: i.message, type: i.flair}}
-      }
-      last_lnr = l.nr
+      if i.start_offset > cursor_pos
+        target = i
+        break
 
-    return interact.select_location
-      prompt: opts.prompt
-      title: "Inspections in #{buffer.title}"
-      editor: editor
-      items: items
-      selection: items[1]
-      columns: {{style: 'comment'}, {}, {}}
-
-  handler: (res) ->
-    if res
-      chunk = res.chunk
-      app.editor.cursor.pos = chunk.start_pos
-      app.editor\highlight start_pos: chunk.start_pos, end_pos: chunk.end_pos + 1
+    -- the marker's end is exclusive, the chunk's inclusive
+    chunk = buffer\chunk target.start_offset, target.end_offset - 1
+    editor.cursor.pos = chunk.start_pos
+    editor\highlight start_pos: chunk.start_pos, end_pos: chunk.end_pos + 1
+    message = (target.message or '')\match('^[^\n]*')
+    log.info message if message and not message.is_empty
 
 :inspect, :criticize, :publish, :severity_of, :doc_links, :inspection_popup, :activate_link, :set_link_opener

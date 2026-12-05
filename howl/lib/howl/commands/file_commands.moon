@@ -1,7 +1,7 @@
 -- Copyright 2012-2015 The Howl Developers
 -- License: MIT (see LICENSE.md at the top-level directory of the distribution)
 
-{:app, :command, :mode, :interact, :Buffer} = howl
+{:app, :command, :mode, :Buffer} = howl
 {:File} = howl.io
 
 
@@ -13,60 +13,38 @@ show_diff_buffer = (title, contents) ->
   buffer.can_undo = false
   app\add_buffer buffer
 
+-- a folder that is missing is made (Howl asks nothing: it has no command line)
 auto_mkdir = (directory) ->
   return true if directory.exists
-
-  if interact.yes_or_no prompt: "Directory #{directory} doesn't exist, create? "
-    directory\mkdir_p!
-    return true
-  return false
+  directory\mkdir_p!
+  directory.exists
 
 command.register
   name: 'open',
-  description: 'Open a file'
+  description: 'Open a file, as in "open ~/notes.txt" (a relative path is taken from the folder of the current buffer)'
   input: (opts) ->
-    buffer = app.editor.buffer
     path = opts.text
-    if not path or path.is_empty
-      path = buffer and buffer.file and buffer.file.parent.path
-      path or= buffer and buffer.directory and buffer.directory.path
-      path or= File.home_dir.path
-
-    interact.select_file :path, allow_new: true, prompt: opts.prompt, help: opts.help
+    return if not path or path.is_empty
+    buffer = app.editor and app.editor.buffer
+    file = File path
+    if not path\match('^[/~]') and not file.exists
+      base = buffer and buffer.file and buffer.file.parent or buffer and buffer.directory
+      file = base / path if base
+    file
 
   handler: (file) -> app\open_file file
 
-command.register
-  name: 'open-recent',
-  description: 'Open a recently visited file'
-  input: (opts) ->
-    recent_files = {}
-    for buf in *app.buffers
-      continue unless buf.file
-      table.insert recent_files, {
-        buf.title,
-        buf.file.parent.short_path,
-        file: buf.file
-      }
-    for file_info in *app.recently_closed
-      table.insert recent_files, {
-        file_info.file.basename
-        file_info.file.parent.short_path
-        file: file_info.file
-      }
-    location = interact.select_location
-      items: recent_files
-      columns: { {style: 'filename'}, {style: 'comment'} }
-      title: 'Recent files'
-      prompt: ':open-recent '
-      text: opts.text
-
-    return location and location.file
-
-  handler: (f) -> app\open_file(f) if f
-
 command.alias 'open', 'e'
 
+
+save_buffer = (buffer) ->
+  unless auto_mkdir buffer.file.parent
+    log.error "Parent directory of #{buffer.file} cannot be made: buffer not saved"
+    return
+
+  buffer\save!
+  log.info ("%s: %d lines, %d bytes written")\format buffer.file.basename,
+    #buffer.lines, #buffer
 
 command.register
   name: 'save',
@@ -77,23 +55,25 @@ command.register
       log.warn "The buffer has no file yet: Save As names it"
       return
 
+    -- Howl asks nothing: a file that changed on disk is not overwritten (save-overwrite does that, the frame asks first)
     if buffer.modified_on_disk
-      overwrite = interact.yes_or_no
-        prompt: "Buffer '#{buffer}' has changed on disk, save anyway? "
-        default: false
-      unless overwrite
-        log.info "Not overwriting; buffer not saved"
-        return
-
-    unless auto_mkdir buffer.file.parent
-      log.info "Parent directory doesn't exist; buffer not saved"
+      log.warn "'#{buffer.file.basename}' has changed on disk: not saved"
       return
 
-    buffer\save!
-    log.info ("%s: %d lines, %d bytes written")\format buffer.file.basename,
-      #buffer.lines, #buffer
+    save_buffer buffer
 
 command.alias 'save', 'w'
+
+command.register
+  name: 'save-overwrite',
+  description: 'Save the current buffer to file, also when the file has changed on disk'
+  handler: ->
+    buffer = app.editor.buffer
+    if not buffer.file
+      log.warn "The buffer has no file yet: Save As names it"
+      return
+
+    save_buffer buffer
 
 command.register
   name: 'save-as',
@@ -104,7 +84,7 @@ command.register
       return
 
     unless auto_mkdir file.parent
-      log.info "Parent directory doesn't exist; buffer not saved"
+      log.error "Parent directory of #{file} cannot be made: buffer not saved"
       return
 
     buffer = app.editor.buffer

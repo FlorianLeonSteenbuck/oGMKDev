@@ -108,7 +108,7 @@ run = ->
     timer_handle = timer.on_idle 30, run
 
   window = howl.app.window
-  if window and not window.command_panel.is_active
+  if window
     clean_up_buffers!
     howl.app\save_session!
 

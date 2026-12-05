@@ -49,7 +49,7 @@ class MenuTableTests(unittest.TestCase):
     def test_the_menus_offer_the_items_of_the_former_gtk3_window(self):
         self.assertIn("Save", _labels_of("File"))
         self.assertIn("Toggle Breakpoint", _labels_of("Run"))
-        self.assertIn("Find...", _labels_of("Edit"))
+        self.assertIn("Find Usages...", _labels_of("Edit"))
         self.assertIn("Local History", _labels_of("Edit"))
         self.assertIn("Show Git Changes", _labels_of("Tools"))
         self.assertIn("Run Selected Runner", _labels_of("Tools"))

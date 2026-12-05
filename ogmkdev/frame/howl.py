@@ -77,6 +77,9 @@ class Editors:
         if hasattr(self._lib, "howl_style_at"):
             self._lib.howl_style_at.restype = ctypes.c_int
             self._lib.howl_style_at.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+        if hasattr(self._lib, "howl_call"):  # functions of the Lua side by name (an older libhowl has none)
+            self._lib.howl_call.restype = ctypes.c_int
+            self._lib.howl_call.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
         self._root = root.encode()
         self.count = 0
 
@@ -198,6 +201,37 @@ class Editors:
         if self._lib.howl_style_at(os.path.abspath(path).encode(), offset, buffer, len(buffer)) != 0:
             return None
         return buffer.value.decode("utf-8", "replace") or None
+
+    def call(self, name: str, argument: str = "") -> Optional[str]:
+        """Calls a function of Howl's Lua side by name (HOWL_EMBED_API in application.moon) with a string; its string result,
+        None when the library or the function does not exist."""
+        if not hasattr(self._lib, "howl_call"):
+            return None
+        buffer = ctypes.create_string_buffer(65536)
+        if self._lib.howl_call(name.encode(), argument.encode("utf-8"), buffer, len(buffer)) != 0:
+            return None
+        return buffer.value.decode("utf-8", "replace")
+
+    def modified_on_disk(self, path: str) -> bool:
+        """Whether the file of the Howl buffer of ``path`` changed on disk since the buffer read or saved it. Howl does not
+        overwrite such a file (it has no prompt to ask in): the frame asks first, then saves with save-overwrite."""
+        return self.call("modified_on_disk", os.path.abspath(path)) == "1"
+
+    def view_state(self, path: str) -> Optional[dict]:
+        """The view of the editor that shows ``path``: the first and the last visible line, how far the styling goes (the
+        last byte that is styled), the number of lines, the last byte of the last visible line, whether the buffer has a lexer
+        and how many syntax spans the frame gave it (-1 before they came). None without an editor."""
+        fields = (self.call("view_state", os.path.abspath(path)) or "").split("\t")
+        if len(fields) != 7 or not all(field.lstrip("-").isdigit() for field in fields):
+            return None
+        first, last, styled, lines, last_byte, lexer, spans = (int(field) for field in fields)
+        return {"first_line": first, "last_line": last, "styled_to": styled, "lines": lines, "last_byte": last_byte,
+                "lexer": bool(lexer), "spans": spans}
+
+    def style_now(self, path: str, offset: int) -> Optional[str]:
+        """The style at a byte offset (1-based) as the editor has it now: unlike style_at the styling is not made first, so
+        it tells what the view shows. None when there is none."""
+        return self.call("style_now", f"{os.path.abspath(path)}\t{offset}") or None
 
     def templates(self, path: str, rows: str) -> bool:
         """The code templates of ``path`` for Ctrl+Space in its Howl editors: one row per template,

@@ -2,7 +2,7 @@
 -- License: MIT (see LICENSE.md at the top-level directory of the distribution)
 
 {:Window, :Editor, :theme} = howl.ui
-{:Buffer, :Settings, :mode, :breadcrumbs, :bundle, :bindings, :keymap, :signal, :interact, :timer, :clipboard, :config} = howl
+{:Buffer, :Settings, :mode, :breadcrumbs, :bundle, :bindings, :keymap, :signal, :timer, :clipboard, :config} = howl
 {:File, :Process} = howl.io
 {:PropertyObject} = howl.util.moon
 Gtk = require 'ljglibs.gtk'
@@ -111,7 +111,6 @@ class Application extends PropertyObject
 
         status = @window.status
         status[level] status, essentials
-        @window.command_panel\notify essentials, level
       elseif not @args.spec
         print message
 
@@ -271,13 +270,12 @@ class Application extends PropertyObject
     -- frame tokenized, so a buffer that changed its mode keeps its colours until the frame sends the spans of that mode
     _G.HOWL_EMBED_SYNTAX = (path, mode, rows) ->
       file = File(path)
-      spans = syntax_spans.parse_rows rows
       for ed in *@editors
         buffer = ed.buffer
         continue unless buffer and buffer.file == file and buffer.mode and buffer.mode.name == mode
-        buffer.syntax_spans = spans
+        -- a list of its own for every buffer: the spans move with the edits of that buffer
+        buffer.syntax_spans = syntax_spans.parse_rows rows
         buffer\restyle!
-        ed.view\refresh_display! if ed.view
 
     -- the style name at a byte offset (1-based) of the buffer that shows a file, nil when there is none; the styling is
     -- made up to that offset first (src/embed.c howl_style_at, used by the frame's tests)
@@ -290,6 +288,50 @@ class Application extends PropertyObject
         buffer._buffer\ensure_styled_to pos: offset
         return buffer._buffer.styling\at offset
       nil
+
+    -- functions the frame calls by name (src/embed.c howl_call): one string argument, one string result
+    api = {}
+    _G.HOWL_EMBED_API = api
+
+    -- whether the file of a buffer has changed on disk since the buffer read or saved it: "1" or "0", "" when no editor
+    -- shows the file. Howl does not overwrite such a file (it has no prompt to ask in): the frame asks, then saves with
+    -- the command save-overwrite
+    api.modified_on_disk = (path) ->
+      file = File(path)
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file
+        return buffer.modified_on_disk and '1' or '0'
+      ''
+
+    -- the view of the editor that shows a file, tab separated: the first and the last visible line, the last byte that
+    -- is styled, the number of lines, the last byte of the last visible line (the styling is not made first), 1 when the
+    -- buffer has a lexer, and the number of syntax spans of the frame (-1 before they came)
+    api.view_state = (path) ->
+      file = File(path)
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file and ed.view
+        view = ed.view
+        last = buffer._buffer\get_line view.last_visible_line
+        return table.concat {
+          view.first_visible_line, view.last_visible_line, buffer._buffer.styling.last_pos_styled,
+          buffer._buffer.nr_lines, last and last.end_offset or 0, buffer._buffer.lexer and 1 or 0,
+          buffer.syntax_spans and #buffer.syntax_spans or -1
+        }, '\t'
+      ''
+
+    -- the style name at a byte offset of a file's buffer as it is now (argument "path<TAB>offset"): unlike
+    -- HOWL_EMBED_STYLE_AT the styling is not made first, so it tells what the view has
+    api.style_now = (argument) ->
+      path, offset = argument\match '^(.*)\t(%d+)$'
+      return '' unless path
+      file = File(path)
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file
+        return buffer._buffer.styling\at(tonumber(offset)) or ''
+      ''
 
     -- the changes of a file since it was saved: one "line<TAB>kind" row each, kind added, changed or
     -- deleted; they are markers on the first character of the lines and the gutter shows them as stripes
@@ -541,17 +583,16 @@ class Application extends PropertyObject
       @editor.buffer = buffer
       @editor
 
+  -- Closes a buffer. Howl asks nothing (it has no command line): a buffer with unsaved changes or a running activity
+  -- stays open and the log says why, unless `force` is given. The frame asks the user before it forces a close.
   close_buffer: (buffer, force = false) =>
     unless force
-      local prompt
       if buffer.modified
-        prompt = "Buffer '#{buffer.title}' is modified, close anyway? "
+        log.warning "Buffer '#{buffer.title}' has unsaved changes: not closed"
+        return false
       elseif buffer.activity and buffer.activity\is_running!
-        prompt = "Buffer has a running activity (#{buffer.activity.name}), close anyway? "
-
-      if prompt and @editor
-        @editor.buffer = buffer
-        return unless interact.yes_or_no :prompt
+        log.warning "Buffer '#{buffer.title}' has a running activity (#{buffer.activity.name}): not closed"
+        return false
 
     @_buffers = [b for b in *@_buffers when b != buffer]
 
@@ -716,7 +757,6 @@ class Application extends PropertyObject
         process\send_signal 'KILL'
 
       for win in * moon.copy @windows
-        win.command_panel\cancel!
         win\destroy!
 
   save_session: =>
@@ -889,11 +929,12 @@ class Application extends PropertyObject
     else
       app\activate!
 
+  -- Howl asks nothing on quit: modified buffers keep the program open (quit-without-save leaves anyway)
   _should_abort_quit: =>
     modified = [b for b in *@_buffers when b.modified]
     if #modified > 0
-      if not interact.yes_or_no prompt: "Modified buffers exist, close anyway? "
-        return true
+      log.warning "#{#modified} buffer(s) have unsaved changes: not quitting (quit-without-save discards them)"
+      return true
 
     false
 
@@ -983,21 +1024,6 @@ class Application extends PropertyObject
     require 'howl.ui.icons.nerd_fonts'
     require 'howl.completion.in_buffer_completer'
     require 'howl.completion.api_completer'
-    require 'howl.interactions.basic'
-    require 'howl.interactions.buffer_selection'
-    require 'howl.interactions.buffer_search'
-    require 'howl.interactions.bundle_selection'
-    require 'howl.interactions.clipboard'
-    require 'howl.interactions.external_command'
-    require 'howl.interactions.explorer'
-    require 'howl.interactions.file_selection'
-    require 'howl.interactions.location_selection'
-    require 'howl.interactions.mode_selection'
-    require 'howl.interactions.search'
-    require 'howl.interactions.select'
-    require 'howl.interactions.signal_selection'
-    require 'howl.interactions.text_entry'
-    require 'howl.interactions.variable_assignment'
     require 'howl.commands.file_commands'
     require 'howl.commands.app_commands'
     require 'howl.commands.ui_commands'

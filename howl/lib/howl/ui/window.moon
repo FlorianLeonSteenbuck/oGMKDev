@@ -4,7 +4,7 @@
 ffi = require 'ffi'
 Gtk = require 'ljglibs.gtk'
 {:PropertyObject} = howl.util.moon
-{:Activity, :CommandPanel, :Status} = howl.ui
+{:Activity, :Status} = howl.ui
 {:signal} = howl
 
 append = table.insert
@@ -52,7 +52,6 @@ class Window extends PropertyObject
     @_handlers = {}
     @_views = {}
     @status = Status!
-    @command_panel = CommandPanel self
     @grid = Gtk.Grid
       column_homogeneous: true
       row_homogeneous: true
@@ -68,9 +67,8 @@ class Window extends PropertyObject
     @widgets = Gtk.Box Gtk.ORIENTATION_VERTICAL
     @box = Gtk.Box Gtk.ORIENTATION_VERTICAL, spacing
     @box\append @grid
-    @box\append @command_panel\to_gobject!
     @box\append @widgets
-    -- ogmkdev: the bottom status line ("Howl ready.", cursor position) is not shown
+    -- ogmkdev: Howl has no command line and no bottom status line here: the frame asks and tells things
     @box\add_css_class "container"
 
     @win = properties.window or Gtk.Window!

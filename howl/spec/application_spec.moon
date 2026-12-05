@@ -183,6 +183,43 @@ describe 'Application', ->
     buffers = [b.title for b in *application.buffers]
     assert.same { 'visible-focus', 'visible', 'last_shown', 'hidden' }, buffers
 
+  describe 'close_buffer(buffer, force)', ->
+    -- Howl has no command line: it asks nothing, a buffer that needs a decision stays open and the log says so
+    before_each -> howl.log.clear!
+
+    it 'closes a buffer that is not modified', ->
+      buffer = application\new_buffer!
+      application\close_buffer buffer
+      assert.same {}, [b for b in *application.buffers when b == buffer]
+
+    it 'leaves a modified buffer open and logs a warning', ->
+      buffer = application\new_buffer!
+      buffer.text = 'changed'
+      assert.is_false application\close_buffer(buffer)
+      assert.includes application.buffers, buffer
+      last = howl.log.entries[#howl.log.entries]
+      assert.equal 'warning', last.level
+      assert.truthy last.message\find 'unsaved changes', 1, true
+
+    it 'closes a modified buffer when it is forced', ->
+      buffer = application\new_buffer!
+      buffer.text = 'changed'
+      application\close_buffer buffer, true
+      assert.not_includes application.buffers, buffer
+
+  describe '_should_abort_quit()', ->
+    before_each -> howl.log.clear!
+
+    it 'is false when no buffer has unsaved changes', ->
+      application\new_buffer!
+      assert.is_false application\_should_abort_quit!
+
+    it 'is true when a buffer has unsaved changes, without asking anything', ->
+      buffer = application\new_buffer!
+      buffer.text = 'changed'
+      assert.is_true application\_should_abort_quit!
+      assert.equal 'warning', howl.log.entries[#howl.log.entries].level
+
   describe '.recently_closed', ->
     editor = Editor Buffer {}
 

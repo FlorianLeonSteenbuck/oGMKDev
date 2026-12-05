@@ -8,7 +8,7 @@ from typing import Callable, List, Optional
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
 
 from .. import git as git_module  # noqa: E402
 from .. import search_everywhere as search  # noqa: E402
@@ -158,6 +158,25 @@ class PanelsMixin:
                       lambda message: self._git_run(
                           f"committed {len(staged)} file(s)",
                           lambda: [git_module.commit(root, message) for root in sorted({c.root for c in staged})]))
+
+    def confirm(self, title: str, detail: str, accept: str, on_accept: Callable[[], None]) -> None:
+        """A question with two answers in a native dialog: Cancel (the default) or ``accept``, which calls ``on_accept``."""
+        dialog = Gtk.AlertDialog()
+        dialog.set_message(title)
+        dialog.set_detail(detail)
+        dialog.set_buttons(["Cancel", accept])
+        dialog.set_cancel_button(0)
+        dialog.set_default_button(0)
+
+        def answered(source, result) -> None:
+            try:
+                answer = source.choose_finish(result)
+            except GLib.Error:  # dismissed with Escape or by closing the window
+                return
+            if answer == 1:
+                on_accept()
+
+        dialog.choose(self, None, answered)
 
     def ask_text(self, title: str, label: str, on_ok: Callable[[str], None]) -> None:
         window = Gtk.Window(title=title, transient_for=self, modal=True)

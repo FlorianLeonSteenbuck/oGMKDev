@@ -1,8 +1,6 @@
 state = ...
 base_map = bundle_load 'base_map'
 
-import command from howl
-
 local selection_start
 
 cancel = (editor, mode = 'command') ->
@@ -50,8 +48,6 @@ map = {
     i: (editor) ->
       editor.selection.persistent = false
       state.change_mode editor, 'insert'
-
-    ':': -> command.run!
 
     '>': (editor) ->
       editor\shift_right!

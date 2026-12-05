@@ -56,7 +56,7 @@ open = (path, opts = {}) ->
   wait 0.2
   buffer, editor
 
--- runs a command in a coroutine of its own, so that interactions don't block
+-- runs a command in a coroutine of its own, so that a command that waits doesn't block
 run = (cmd_text) ->
   dispatch.launch ->
     ok, err = pcall command.run, cmd_text
@@ -100,7 +100,6 @@ crops = {
     { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }
 
   editor: -> bounds_of app.editor\to_gobject!
-  command_panel: -> bounds_of app.window.command_panel\to_gobject!
 }
 
 region_for = (crop, margin) ->
@@ -122,7 +121,7 @@ region_for = (crop, margin) ->
 slug = (name) -> (name\lower!\gsub('%s+', '-'))
 
 -- saves a screenshot of the window, including popups, or of the part given by
--- `opts.crop`: 'window', 'popup', 'editor', 'command_panel' or a rectangle
+-- `opts.crop`: 'window', 'popup', 'editor' or a rectangle
 shot = (name, opts = {}) ->
   -- let what was just shown be laid out and drawn
   wait opts.settle or 0.3
@@ -156,7 +155,6 @@ themes_for = (arg) ->
 -- leaves the window as it was for the next theme
 clean_up = ->
   app.editor\remove_popup! if app.editor
-  app.window.command_panel\cancel!
   app\close_buffer buffer, true for buffer in *app.buffers
   for _ = 1, #app.window.views - 1
     command.view_close!

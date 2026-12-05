@@ -83,9 +83,11 @@ describe 'command', ->
 
   describe '.run(cmd_string)', ->
     context 'when <cmd_string> is empty or missing', ->
-      it 'displays the commandline with a ":" prompt', ->
+      before_each -> log.clear!
+
+      it 'logs an error: there is no command line to pick a command in', ->
         run!
-        assert.equals ':', app.window.command_panel.active_command_line.prompt
+        assert.not_nil log.last_error
 
     context 'when <cmd_string> is given', ->
       context 'and it matches a command with no input', ->
@@ -133,17 +135,25 @@ describe 'command', ->
           run 'test-input hello cmd'
           assert.equal 'hello cmd', text
 
-        it 'passes ":<cmd_string> " as opts.prompt when invoking the input function', ->
-          local prompt
-          cmd = {
-            name: 'test-getp'
-            description: 'desc'
-            input: (opts) -> prompt = opts.prompt
+        it 'passes an empty opts.text when the command is given without text', ->
+          local text
+          command.register
+            name: 'test-input'
+            description: 'test'
+            input: (opts)-> text = opts.text
             handler: ->
-          }
-          command.register cmd
-          run 'test-getp'
-          assert.equals ':'..cmd.name..' ', prompt
+          run 'test-input'
+          assert.equal '', text
+
+        it 'does not ask for anything: no prompt is passed to the input function', ->
+          local opts
+          command.register
+            name: 'test-input'
+            description: 'test'
+            input: (o) -> opts = o
+            handler: ->
+          run 'test-input hello'
+          assert.is_nil opts.prompt
 
       context 'and the command does not specify an input function', ->
         it 'calls the command handler', ->
@@ -163,20 +173,23 @@ describe 'command', ->
           run 'aliascmd'
           assert.spy(cmd.handler).was_called 1
 
-      context 'and it contains <non-interactive-command>space<args>', ->
+      context 'and it contains <command-without-input>space<args>', ->
         before_each ->
           log.clear!
           command.register cmd
 
-        it 'logs an error', ->
+        it 'logs an error and does not run the command', ->
           run cmd.name .. ' args'
           assert.not_nil log.last_error
+          assert.spy(cmd.handler).was_called 0
 
       context 'and it contains <invalid-command>space<args>', ->
+        before_each -> log.clear!
+
         it 'logs an error', ->
           run 'no-such-command hello cmd'
           assert.not_nil log.last_error
 
-        it 'the command line contains the passed text', ->
+        it 'names the command that was not found', ->
           run 'no-such-command hello cmd'
-          assert.equals 'no-such-command hello cmd', howl.app.window.command_panel.active_command_line.text
+          assert.truthy log.last_error.message\find 'no-such-command', 1, true

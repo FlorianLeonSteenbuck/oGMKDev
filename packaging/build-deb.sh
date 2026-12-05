@@ -33,3 +33,9 @@ CONTROL
 mkdir -p "$ROOT/dist"
 dpkg-deb --root-owner-group --build "$STAGE" "$ROOT/dist/ogmkdev_${VERSION}_${ARCH}.deb"
 echo "built $ROOT/dist/ogmkdev_${VERSION}_${ARCH}.deb"
+# the stamp that install-tree.sh wrote into the package: which commit, and whether the tree had uncommitted changes
+STAMP_FILE="$STAGE/usr/share/ogmkdev/ogmkdev/_build.py"
+if [ -f "$STAMP_FILE" ]; then
+  field() { sed -n "s/^$1 = \"\{0,1\}\([^\"# ]*\)\"\{0,1\}.*/\1/p" "$STAMP_FILE"; }
+  echo "built from commit $(field COMMIT) ($(field BRANCH)); uncommitted changes: $(field DIRTY), $(field CHANGED) file(s)"
+fi

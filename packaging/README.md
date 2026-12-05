@@ -17,6 +17,28 @@ Build order:
 works. It also needs `gcc`, `make`, `pkg-config`, `git` and the GTK 4 development files
 (`libgtk-4-dev`, `gir1.2-gtk-4.0` for the runtime).
 
+## What a build packages, and which commit that was
+
+**The build does not check out git.** `build-deb.sh` copies the working tree, and `build-rpm.sh` makes its source archive from the
+working tree as it is (`.git`, `dist`, `kdevelop` and the native toolchain are left out). A file that is modified or new, committed
+or not, is in the package; a commit that is not in the working tree (another branch, a `git pull` that was not done) is not. If
+the package lacks a change, the tree it was built from lacked it.
+
+So every package carries a **build stamp**, `ogmkdev/_build.py`, written by `packaging/build-stamp.sh` (not kept in git):
+
+```python
+COMMIT = "1873a30c64b4"            # the commit that was checked out when the package was built
+BRANCH = "main"
+DIRTY = True                       # True: the tree had changes the commit does not have
+CHANGED = 3                        # how many modified, staged or new files
+BUILT = "2026-12-05T01:02:03Z"
+```
+
+The About dialog (Help > About: the version line and the Build line) and `ogmkdev --version` show it, for example
+`ogmkdev 0.1.3 (1873a30c64b4 on main, with 3 uncommitted changes, built 2026-12-05 01:02:03 UTC)`. `build-rpm.sh` and
+`build-deb.sh` print it too. For a clean package build from the commit you want: `git status` shows nothing, then build.
+The stamp lives only in the package: the working tree is never stamped, a checkout that is run directly asks git.
+
 Install:
 
 ```bash

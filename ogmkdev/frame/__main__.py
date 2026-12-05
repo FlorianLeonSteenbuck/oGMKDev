@@ -9,7 +9,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gio, Gtk  # noqa: E402
 
-from .. import projects  # noqa: E402
+from .. import __version__, buildinfo, projects  # noqa: E402
 from ..outcome import Failure  # noqa: E402
 from .start import StartWindow  # noqa: E402
 from .window import Frame  # noqa: E402
@@ -28,6 +28,9 @@ def main(argv):
                         help="save modified files on their own (default: the ogmkdev_autosave setting)")
     parser.add_argument("--clear-index", action="store_true",
                         help="delete the index cache of the folder and read every file again")
+    parser.add_argument("--version", action="version",
+                        version=f"ogmkdev {__version__} ({buildinfo.current().summary()})",
+                        help="the version and the commit the program was built from")
     parser.add_argument("files", nargs="*")
     args = parser.parse_args(argv)
     folder = os.path.abspath(args.folder) if args.folder else None  # None: the start window may choose

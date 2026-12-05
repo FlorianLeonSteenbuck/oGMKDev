@@ -10,3 +10,6 @@ build/
 
 # the native part: its toolchain is not in the repository (see native/README.md); the build leaves its output in native/build
 native/toolchain/
+
+# the build stamp that packaging/build-stamp.sh writes into a package (packaging/README.md)
+ogmkdev/_build.py

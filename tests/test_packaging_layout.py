@@ -29,6 +29,13 @@ class InstallTreeTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(root, "usr", "lib64", "ogmkdev", "libhowl.so")))
         self.assertFalse(os.path.exists(os.path.join(root, "usr", "lib", "ogmkdev")))
 
+    def test_the_installed_package_carries_a_build_stamp(self):
+        if not os.path.exists(os.path.join(ROOT, ".git")):
+            self.skipTest("a tree without .git carries the stamp that build-rpm.sh put into its source archive")
+        root = self._install()
+        self.assertTrue(os.path.isfile(os.path.join(root, "usr", "share", "ogmkdev", "ogmkdev", "_build.py")))
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "ogmkdev", "_build.py")), "the stamp goes into the package only")
+
 
 if __name__ == "__main__":
     unittest.main()

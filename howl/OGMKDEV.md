@@ -17,8 +17,30 @@ Howl window: one editor view per instance, started with the files on the command
 - **No splits and no window commands.** The `view-*` commands (left, right, up, down, wraparound,
   or-create, new, close, next) and `window-toggle-fullscreen` / `window-toggle-maximized` are removed,
   together with their keys (`lib/howl/commands/ui_commands.moon`, `lib/howl/keymap.moon`).
-- **No command line.** The `alt_x` / `ctrl_meta_x` key that opened the command entry is removed. The
-  command panel is only shown while an interaction runs (search, prompts); it is not shown when idle.
+- **No command line, no prompts.** The command panel at the bottom of the editor is gone from the whole editor: the
+  panel (`lib/howl/ui/command_panel.moon`) and its views (console, explorer, search, notification, help context), the
+  interactions built on them (`howl.interact`, `lib/howl/interactions/`) and the explorers (`lib/howl/explorers/`) are
+  deleted, and so is every key that opened one (`ctrl_f`, `ctrl_r`, `ctrl_g`, `ctrl_h`, `ctrl_b`, `ctrl_o`,
+  `ctrl_shift_o`, `ctrl_shift_r`, `ctrl_shift_v`, `alt_s`, `alt_g`, `alt_<`, `alt_x`, the vi bundle's `:`, and the
+  macOS `meta_` ones). The frame builds no bar in its place, neither for searching nor for commands. It asks only what it
+  must, in native dialogs: the Open dialog (Ctrl+O), Save As, and a question before a file that changed on disk is
+  overwritten (Ctrl+S). Searching in a file goes by the word at the cursor (Ctrl+. and Ctrl+,) and by multiple carets
+  (Ctrl+Alt+J); the project has its own search (Ctrl+Shift+F).
+  - A command is run by its name and the text it needs, `howl.command.run 'cursor-goto-line 42'`; nothing is asked. A
+    command that takes input has an `input` function that turns that text into the arguments of its handler (returning
+    nothing refuses the text). One without gets no text. A name that does not exist is logged as an error.
+  - Commands that take text now: `open <path>`, `cursor-goto-line <line[:column]>`, `buffer-search-forward <text>`,
+    `buffer-search-backward <text>`, `buffer-search-word-forward|backward [word]` (the word at the cursor without
+    text; Ctrl+. and Ctrl+, run them), `buffer-mode <mode>`, `exec <command>`, `editor-replace-exec <command>`,
+    `bundle-load|unload|reload <name>`, `describe-signal <name>`.
+  - Commands that only existed to prompt are removed: `run`, `switch-buffer`, `set`, `buffer-grep`,
+    `buffer-grep-regex`, `buffer-grep-exact`, `buffer-structure`, `navigate-go-to`, `open-recent`, `editor-paste..`,
+    `buffer-replace`, `buffer-replace-regex`, `folder-search` and `folder-search-list`. `cursor-goto-inspection` goes to
+    the next inspection instead of listing them.
+  - What used to ask a yes/no question now refuses and logs why: `save` does not overwrite a file that changed on
+    disk (`save-overwrite` does; the frame asks first), `buffer-close` and `quit` leave buffers with unsaved changes
+    alone (`quit-without-save` quits anyway), a missing folder is created when saving. `buffer-reload` discards
+    unsaved changes.
 - **No status line.** The bottom status line (`Howl ready.`, cursor position) is not added to the window
   (`lib/howl/ui/window.moon`).
 - Goto definition and goto reference fall back to a message instead of the removed project search
@@ -54,4 +76,3 @@ through the window's focus controller, and there is no way to close an editor ye
 
 - The Language Server Protocol parts of Howl are still there; oGMKDev does not use them.
 - The TODO overview covers the open buffers only, not the files of a folder.
-- Multi-cursor selection is not built yet.

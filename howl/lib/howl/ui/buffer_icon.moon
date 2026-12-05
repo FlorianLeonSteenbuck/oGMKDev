@@ -1,6 +1,9 @@
 {:config} = howl
 {:icon} = howl.ui
 
+-- the icons named below come from this set
+require 'howl.ui.icons.nerd_fonts'
+
 
 config.define
   name: 'buffer_icons'

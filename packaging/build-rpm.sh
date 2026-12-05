@@ -23,9 +23,20 @@ done
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/pyproject.toml")
 TOP="$ROOT/dist/rpmbuild"
 mkdir -p "$TOP/SOURCES" "$TOP/SPECS"
-tar czf "$TOP/SOURCES/ogmkdev-$VERSION.tar.gz" \
+# This build does not check out anything: the source archive is the working tree as it is now (modified and new files included,
+# .git left out). So the archive carries a stamp of the tree it was made from, which the About dialog shows.
+STAMP=$(mktemp -d)
+trap 'rm -rf "$STAMP"' EXIT
+mkdir -p "$STAMP/ogmkdev"
+sh "$HERE/build-stamp.sh" "$ROOT" > "$STAMP/ogmkdev/_build.py"
+rm -f "$TOP/SOURCES/ogmkdev-$VERSION.tar" "$TOP/SOURCES/ogmkdev-$VERSION.tar.gz"
+tar cf "$TOP/SOURCES/ogmkdev-$VERSION.tar" \
     --exclude=./dist --exclude=./.git --exclude=./kdevelop --exclude=./native/toolchain --exclude=./native/build \
-    --exclude=__pycache__ \
+    --exclude=__pycache__ --exclude=./ogmkdev/_build.py \
     --transform "s,^\.,ogmkdev-$VERSION," -C "$ROOT" .
+tar rf "$TOP/SOURCES/ogmkdev-$VERSION.tar" --transform "s,^,ogmkdev-$VERSION/," -C "$STAMP" ogmkdev/_build.py
+gzip -f "$TOP/SOURCES/ogmkdev-$VERSION.tar"
+field() { sed -n "s/^$1 = \"\{0,1\}\([^\"# ]*\)\"\{0,1\}.*/\1/p" "$STAMP/ogmkdev/_build.py"; }
+echo "building from commit $(field COMMIT) ($(field BRANCH)); uncommitted changes: $(field DIRTY), $(field CHANGED) file(s)"
 cp "$HERE/ogmkdev.spec" "$TOP/SPECS/"
 rpmbuild --define "_topdir $TOP" --define "version $VERSION" ${WITH:+$WITH} ${NODEPS:+$NODEPS} -ba "$TOP/SPECS/ogmkdev.spec"

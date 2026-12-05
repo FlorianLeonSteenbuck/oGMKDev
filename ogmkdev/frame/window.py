@@ -12,7 +12,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from ogmkdev import __version__, filetemplates, index as index_module, markup, newclass, projects, scaffold  # noqa: E402
+from ogmkdev import __version__, buildinfo, filetemplates, index as index_module, markup, newclass, projects, scaffold  # noqa: E402
 from ogmkdev.settings import (ATTACHED_KEY, SETTINGS_BY_KEY, SettingsStore, appearance_mode, folder_list,  # noqa: E402
                               folders_text, todo_style_rows)
 from ogmkdev.theme import MODES, SCHEMES  # noqa: E402
@@ -51,7 +51,7 @@ AUTOSAVE_SECONDS = 2       # a modified file is saved this long after it was cha
 TOOLBAR = (
     ("document-new", "New Editor", "add_editor"),
     ("document-open", "Open", "open_dialog"),
-    ("document-save", "Save", "howl:save"),
+    ("document-save", "Save", "save_current"),
     None,
     ("edit-undo", "Undo", "howl:editor-undo"),
     ("edit-redo", "Redo", "howl:editor-redo"),
@@ -608,11 +608,28 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.set_status(f"opened {path}")
 
     def save_current(self) -> None:
-        """Save: the file of the focused editor. A buffer without a file gets its name in the Save As dialog."""
-        if self.editors.status() is None:
+        """Save: the file of the focused editor. A buffer without a file gets its name in the Save As dialog, and a file
+        that changed on disk since the editor read it is only overwritten when the answer to the question says so: Howl
+        shows no prompt, it does not ask."""
+        info = self.editors.status()
+        if info is None or not os.path.isabs(info["path"]):  # no file yet: the status names the buffer by its title
             self.save_as()
             return
+        if self.editors.modified_on_disk(info["path"]):
+            name = os.path.basename(info["path"])
+            self.confirm("File changed on disk",
+                         f"{name} was changed by another program after it was opened here. Saving replaces that version "
+                         "with the text of the editor.", "Overwrite",
+                         lambda: self._save_overwrite(info["path"]))
+            return
         self.editors.command("save")
+
+    def _save_overwrite(self, path: str) -> None:
+        """The answer to the question was yes: the file is saved although it changed on disk."""
+        info = self.editors.status()
+        if info and info["path"] == path:  # the editor that asked still has the focus
+            self.editors.command("save-overwrite")
+            self.set_status(f"saved {path}")
 
     def save_as(self) -> None:
         """Save As: a native dialog names the file, which gets the text of the focused editor. Howl shows no prompt."""
@@ -823,6 +840,9 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         since = self._dirty_since.setdefault(path, time.monotonic())
         if time.monotonic() - since >= AUTOSAVE_SECONDS:
             self._dirty_since.pop(path, None)
+            if self.editors.modified_on_disk(path):  # autosave never overwrites what another program wrote
+                self.set_status(f"not autosaved: {os.path.basename(path)} changed on disk (Save asks what to do)")
+                return
             self.editors.command("save")
             self.set_status(f"autosaved {os.path.basename(path)}")
 
@@ -1147,9 +1167,12 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.get_application().quit()
 
     def show_about(self) -> None:
-        about = Gtk.AboutDialog(transient_for=self, modal=True, program_name="oGMKDev", version=__version__,
+        build = buildinfo.current()  # the package's stamp, or the checkout it runs from
+        about = Gtk.AboutDialog(transient_for=self, modal=True, program_name="oGMKDev",
+                                version=f"{__version__} ({build.short()})" if build.known else __version__,
                                 comments="A lightweight editor: Howl as the editing surface, with a project index "
-                                         "and debugging.")
+                                         "and debugging.\n\nBuild: " + build.summary())
+        about.set_system_information(f"oGMKDev {__version__}\nBuild: {build.summary()}")
         about.set_license_type(Gtk.License.GPL_2_0_ONLY)
         about.set_logo_icon_name(APP_ICON)  # the logo is installed as the icon of the application
         about.present()

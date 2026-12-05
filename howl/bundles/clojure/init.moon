@@ -1,7 +1,7 @@
 -- Copyright 2012-2015 The Howl Developers
 -- License: MIT (see LICENSE.md at the top-level directory of the distribution)
 
-import command, mode, interact from howl
+import command, mode from howl
 nrepl = bundle_load 'nrepl'
 parser = bundle_load 'clojure_parser'
 
@@ -18,16 +18,16 @@ register_commands = ->
 
   command.register
     name: 'nrepl-connect',
-    description: 'Connects to an nrepl instance'
-    input: interact.read_nrepl_port
+    description: 'Connects to an nrepl instance, as in "nrepl-connect 7888"'
+    input: (opts) -> tonumber opts.text
     handler: (port) ->
       nrepl.connect port
       log.info "Connected to nrepl at :#{port}"
 
   command.register
     name: 'nrepl-eval',
-    description: 'Evaluates a given Clojure form'
-    input: interact.read_text
+    description: 'Evaluates a given Clojure form, as in "nrepl-eval (+ 1 2)"'
+    input: (opts) -> opts.text unless opts.text.is_empty
     handler: (expr) ->
       res = nrepl.eval expr
       if res.value

@@ -54,7 +54,7 @@ popover.action-popup contents {
   border-color: var(--magenta);
 }
 
- /* General styling for context boxes (editor, command_line) */
+ /* General styling for context boxes (editor) */
 .content-box {
   margin: 1px;
   background-color: var(--background);

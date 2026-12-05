@@ -4,7 +4,6 @@ C = require('ffi').C
 
 import File from howl.io
 import theme from howl.ui
-import Window from howl.ui
 import signal, config from howl
 _G.Spy = require 'howl.spec.spy'
 
@@ -156,15 +155,3 @@ export use_test_buffers = (...) ->
     app\close_buffer existing_buffer
 
   buffers
-
-export within_command_line = (interaction, f) ->
-  -- invoke interaction function and call f with topmost command_line
-  with howl.app
-    unless .window
-      .window = Window window: test_window!
-      .window\realize!
-  command_panel = howl.app.window.command_panel
-  wrapped = coroutine.wrap interaction
-  wrapped!  -- this invokes the interaction and activates the command line
-  command_line = command_panel.command_lines[#command_panel.command_lines]
-  f command_line

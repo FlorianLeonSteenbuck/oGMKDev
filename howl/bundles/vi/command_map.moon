@@ -160,7 +160,6 @@ map = {
     ctrl_o: 'navigate-back'
   }, __index: base_map.editor
 
-  ':': -> command.run!
 }
 
 return setmetatable map, {

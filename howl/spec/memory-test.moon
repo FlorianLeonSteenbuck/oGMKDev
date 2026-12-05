@@ -272,55 +272,6 @@ buffer_navigation = ->
         command.cursor_page_down!
         process_events!
 
-run_interactive_command = (cmd, f) ->
-  howl.timer.after 0.2, ->
-    cmd_line = app.window.command_panel.active_command_line
-    unless cmd_line
-      print "no cmd_line"
-      return
-    view = cmd_line.command_widget.view
-
-    view_ctrl = (action, ...) ->
-      view[action] view, ...
-      process_events!
-      os.execute('sleep 0.1')
-
-    f view_ctrl
-    app.window.command_panel\cancel!
-
-  command.run cmd
-
-command_line_invocation = ->
-  command.register
-    name: 'insta-close'
-    description: 'I. will. close. you.'
-    input: ->
-      process_events!
-      app.window.command_panel\cancel!
-      process_events!
-    handler: -> error 'foo'
-
-  run_test 'Command line open and close', '10Kb', 5, ->
-    command.run 'insta-close'
-    process_events!
-    app.window.command_panel\cancel!
-    process_events!
-
-command_line_project_open = ->
-  letters = [l for l in ('abcdefghijklmnopqrstuwvxyz')\gmatch '%w']
-  run_test 'Interactive command: Project open', '10Kb', 1, ->
-    run_interactive_command 'project-open', (view) ->
-      for l in *letters
-        view 'insert', l
-        view 'delete_back'
-
-command_line_switch_buffer = ->
-  run_test 'Interactive command: Switch buffer', '30Kb', 100, ->
-    run_interactive_command 'switch-buffer', (view) ->
-      view 'insert', 'a'
-      view 'insert', 'a'
-      view 'delete_back'
-
 run_commands = ->
   run_test 'Run external processes', '5Kb', 30, ->
     howl.io.Process.execute 'sleep 0.1 && cat README.md', working_directory: app.root_dir
@@ -342,7 +293,6 @@ howl.signal.connect 'app-ready', ->
   status, err = pcall ->
 
     open_and_close_buffers!
-    command_line_project_open!
 
     dispatches!
     buffer_editing!
@@ -353,9 +303,6 @@ howl.signal.connect 'app-ready', ->
     open_and_close_buffers!
     run_commands!
     buffer_navigation!
-    command_line_invocation!
-    command_line_switch_buffer!
-    command_line_project_open!
 
   if not status
     log.info "FAILED: #{err}"
