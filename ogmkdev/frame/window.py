@@ -40,11 +40,11 @@ from .testview import TestsMixin  # noqa: E402
 from .services_tab import ServicesMixin  # noqa: E402
 from .dock import DEFAULT_EDITOR_HEIGHT, DEFAULT_LEFT_WIDTH, DockMixin  # noqa: E402
 from .navigation import NavigationMixin  # noqa: E402
+from .files import HIDDEN_NAMES, FilesMixin  # noqa: E402
 from .shell import GtkShell  # noqa: E402
 from ogmkdev.kit.menus import SEPARATOR, Item, Menu, Separator  # noqa: E402
 from ogmkdev.manage import Manage  # noqa: E402
 
-HIDDEN_NAMES = {".git", "node_modules", "__pycache__"}
 LOOSE_LABEL = "Loose files"  # the tree entry for open files the tree does not show
 APP_ICON = "ogmkdev"       # the logo (packaging/logo.svg) is installed under this name in the hicolor theme
 EDGE_COLUMN_DEFAULT = 120  # the edge line when the file's EditorConfig sets no max_line_length
@@ -105,7 +105,7 @@ def theme_folder() -> str:
 
 
 class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin, TabsMixin, PanelsMixin, TestsMixin,
-            ServicesMixin, DockMixin, NavigationMixin, Gtk.ApplicationWindow):
+            ServicesMixin, DockMixin, NavigationMixin, FilesMixin, Gtk.ApplicationWindow):
     _edge_key: Optional[tuple] = None
     _loose_ref: Optional[Gtk.TreeRowReference] = None  # the tree entry 'Loose files', as a row reference
     def __init__(self, app: Gtk.Application, folder: str, files: Sequence[str] = (),
@@ -190,6 +190,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
             overlay.add_overlay(zone)
         self.shell.watch_drags(overlay)
         self._build_files()
+        self._install_tree_menu()  # the right-click menu of the tree: New File, New Folder, Copy Path
         self._build_console()
         root.append(overlay)
 
@@ -599,11 +600,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         return False
 
     def _on_row_expanded(self, _view, iterator, _path) -> None:
-        if self.tree_store.iter_n_children(iterator) == 1:
-            first = self.tree_store.iter_nth_child(iterator, 0)
-            if self.tree_store[first][1] == "":
-                self.tree_store.remove(first)
-                self._fill(iterator, self.tree_store[iterator][1])
+        self._fill_if_placeholder(iterator)
 
     def _on_row_activated(self, _view, path, _column) -> None:
         target = self.tree_store[self.tree_store.get_iter(path)][1]
@@ -653,11 +650,12 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         return False
 
     def _fill_if_placeholder(self, iterator) -> None:
-        if self.tree_store.iter_n_children(iterator) == 1:
+        """A folder that was not opened yet stands for its entries by one row without a path. The entries are put in first, then
+        that row leaves: a row that has no row below it for a moment is shut by the tree, and the folder would not stay open."""
+        if self._is_unloaded(iterator):
             first = self.tree_store.iter_nth_child(iterator, 0)
-            if self.tree_store[first][1] == "":
-                self.tree_store.remove(first)
-                self._fill(iterator, self.tree_store[iterator][1])
+            self._fill(iterator, self.tree_store[iterator][1])
+            self.tree_store.remove(first)
 
     # ----------------------------------------------------------- editors
 
@@ -717,24 +715,35 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
     def save_as(self) -> None:
         """Save As: a native dialog names the file, which gets the text of the focused editor. Howl shows no prompt."""
         info = self.editors.status()
-        folder = os.path.dirname(info["path"]) if info else self.folder
+        # a buffer without a file has its title as its "path" (no folder in it): the dialog opens in the folder of the project
+        named = bool(info) and os.path.isabs(info["path"])
+        folder = os.path.dirname(info["path"]) if named else self.folder
         native = Gtk.FileChooserNative.new("Save As", self, Gtk.FileChooserAction.SAVE, "Save", "Cancel")
         native.set_current_folder(Gio.File.new_for_path(folder))
-        if info:
-            native.set_current_name(os.path.basename(info["path"]))
-        native.set_do_overwrite_confirmation(True)
+        native.set_current_name(os.path.basename(info["path"]) if named else "untitled.txt")
         self._save_native = native  # kept until the dialog answers
         native.connect("response", self._on_save_as_response)
         native.show()
 
     def _on_save_as_response(self, native, response) -> None:
         if response == Gtk.ResponseType.ACCEPT and native.get_file() is not None:
-            target = native.get_file().get_path()
-            if self.editors.save_as(target):
-                self.set_status(f"saved as {target}")
-            else:
-                self.set_status(f"could not save as {target}")
+            self.save_as_path(native.get_file().get_path())
         self._save_native = None
+
+    def save_as_path(self, target: str) -> bool:
+        """Saves the text of the focused editor as ``target``: the file of that editor from now on. Its tab takes the name, the
+        tree shows the file, and the templates of its language are the ones of the editor."""
+        page = self.area.current_page()
+        if not self.editors.save_as(target):
+            self.set_status(f"could not save as {target}")
+            return False
+        target = os.path.abspath(target)
+        if page is not None:
+            self.area.rename(page, target)
+        self.sync_tree(os.path.dirname(target))
+        self.publish_templates(target)
+        self.set_status(f"saved as {target}")
+        return True
 
     # ------------------------------------------------------- new components
 
@@ -775,30 +784,13 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         for file_name, text, _cursor in files:
             with open(os.path.join(folder, file_name), "w", encoding="utf-8") as handle:
                 handle.write(text)
+        self.sync_tree(folder)
         main_name, main_text, cursor = files[0]
         main_path = os.path.join(folder, main_name)
         line = main_text[:cursor].count("\n") + 1
         column = cursor - (main_text.rfind("\n", 0, cursor) + 1) + 1
         self.open_file(main_path, line, column)
         self.set_status(f"created the {framework} component: {', '.join(name for name, _t, _c in files)}")
-
-    def new_file_from_template(self) -> None:
-        self.ask_text("New file from template", "File name (for example cart.php):",
-                      self._create_file_from_template)
-
-    def _create_file_from_template(self, file_name: str) -> None:
-        """Creates a file next to the current one (or in the folder) from the file template of its extension,
-        opens it with the cursor where the template puts it, and never overwrites a file."""
-        current = self.area.current_path()
-        folder = os.path.dirname(current) if current else self.folder
-        properties = SettingsStore(self.folder).effective_for(os.path.join(folder, file_name.strip() or "_"))
-        try:
-            created = filetemplates.create_new_file(folder, file_name, self.folder, properties)
-        except ValueError as problem:
-            self.set_status(str(problem))
-            return
-        self.open_file(created.path, created.line, created.column)
-        self.set_status(created.message)
 
     def new_class(self) -> None:
         self.ask_text("New class", "File name (for example CartItem.php):", self._new_class_named)
@@ -824,6 +816,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         except ValueError as problem:
             self.set_status(str(problem))
             return
+        self.sync_tree(os.path.dirname(created.path))
         self.open_file(created.path, created.line, created.column)
         self.set_status(created.message)
 

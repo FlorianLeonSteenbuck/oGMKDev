@@ -85,19 +85,25 @@ class NewFile:
 
 def create_new_file(folder: str, file_name: str, project_dir: str, properties: Mapping[str, str],
                     today: Optional[datetime.date] = None) -> NewFile:
-    """Writes a new file in folder from its file template. Raises ValueError (FileTemplateError is one)
-    for a name with folders, a file that exists already, or a template that cannot be read."""
+    """Writes a new file in folder from its file template. The name may name folders below ``folder`` (``src/Cart.php``),
+    which are made when they are not there. Raises ValueError (FileTemplateError is one) for a name that leaves the folder
+    (absolute, ``..``, empty parts), a file that exists already, or a template that cannot be read."""
     file_name = file_name.strip()
-    if not file_name or "/" in file_name or "\\" in file_name or file_name in (".", ".."):
-        raise ValueError("the file name is a name without folders")
-    path = os.path.join(folder, file_name)
+    parts = file_name.split("/")
+    if not file_name or "\\" in file_name or any(part in ("", ".", "..") for part in parts):
+        raise ValueError("the file name is a path below the folder: no .., no empty parts, no leading or trailing /")
+    path = os.path.join(folder, *parts)
     if os.path.exists(path):
         raise ValueError(f"not created, {file_name} exists already")
 
-    text, cursor, has_template = new_file_text(file_name, properties, project_dir,
-                                               os.path.basename(folder), today)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    text, cursor, has_template = new_file_text(parts[-1], properties, project_dir,
+                                               os.path.basename(os.path.dirname(path)), today)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    except OSError as problem:
+        raise ValueError(f"not created, {file_name} cannot be written: {problem.strerror}") from problem
     line = text[:cursor].count("\n") + 1
     column = cursor - (text.rfind("\n", 0, cursor) + 1) + 1
     if has_template:

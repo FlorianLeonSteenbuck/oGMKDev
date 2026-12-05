@@ -286,6 +286,7 @@ class AnalysisMixin:
             monitors.pop(path).cancel()
 
     def _on_folder_changed(self, monitor, file, other_file, event) -> None:
+        self.follow_disk(file, event)  # the Files tree shows what was created, deleted or moved
         if getattr(self, "_rebuild_source", None):
             GLib.source_remove(self._rebuild_source)
         self._rebuild_source = GLib.timeout_add(700, self._rebuild_after_change)

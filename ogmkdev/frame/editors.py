@@ -41,6 +41,7 @@ class EditorArea:
         self.root = Slot()
         self.panes: List[Gtk.Notebook] = []
         self.pages: Dict[Gtk.Widget, Optional[str]] = {}   # Howl page widget -> file path
+        self.labels: Dict[Gtk.Widget, Gtk.Label] = {}      # Howl page widget -> the name on its tab
         self.active: Optional[Gtk.Notebook] = None
         self.slots: Dict[Gtk.Notebook, Slot] = {}
         first = self._new_pane()
@@ -166,7 +167,9 @@ class EditorArea:
             self.frame.publish_templates(path)
         title = os.path.basename(path) if path else "untitled"
         tab = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        tab.append(Gtk.Label(label=title))
+        label = Gtk.Label(label=title)
+        self.labels[page] = label
+        tab.append(label)
         close = Gtk.Button.new_from_icon_name("window-close-symbolic")
         close.add_css_class("flat")
         close.connect("clicked", lambda *_: self._close_page(page))
@@ -205,9 +208,19 @@ class EditorArea:
 
     def _on_page_removed(self, notebook: Gtk.Notebook, child: Gtk.Widget, _index: int) -> None:
         self.pages.pop(child, None)
+        self.labels.pop(child, None)
         if notebook.get_n_pages() == 0 and len(self.panes) > 1:
             self.active = notebook
             self.close_active_pane()
+
+    def rename(self, page: Gtk.Widget, path: str) -> None:
+        """The editor of a page has a file now (Save As of a buffer that had none, or under another name): the page is the one of
+        ``path``, and its tab says the name."""
+        self.pages[page] = path
+        label = self.labels.get(page)
+        if label is not None:
+            label.set_text(os.path.basename(path))
+        self.frame.track_history(path)  # the state it was saved in is the baseline
 
     def current_page(self) -> Optional[Gtk.Widget]:
         """The tab that is shown in the active pane (its page widget), None when there is none."""

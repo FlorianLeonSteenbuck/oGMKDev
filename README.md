@@ -507,6 +507,15 @@ still called that when it is read back).
   (`ogmkdev_test_roots`, shown in a different color) and ignored folders (`ogmkdev_exclude`, hidden from
   the tree and not indexed or searched). File > Add Folder to Workspace adds further project folders;
   each one is a top-level node in the Files tree.
+- **New files and folders**: File > New File... and, in the Files tree, the right-click menu of a folder or a file (New File...,
+  New Folder..., Copy Path). The name is asked for in a small window and may name folders below the folder it goes into
+  (`src/Cart.php`: the folders are made). The file is made from the file template of its extension, or is empty, and is opened;
+  the folder is the one that was clicked, else the folder of the open file, else the project folder. A name that leaves the
+  folder (`..`, a leading `/`, empty parts) or a file that exists is refused, and the status line says why.
+  File > Save As... of a buffer that has no file yet (File > New Editor) opens the native dialog in the project folder with the
+  name `untitled.txt`; the tab then takes the name of the file. Whatever is made, saved as a new file or changed by another
+  program shows in the Files tree at once, and a folder that is open stays open (`ogmkdev/frame/files.py`,
+  `tests/test_ui_frame_newfiles.py`).
 - **Keymap**: every action can be rebound with `ogmkdev_key_<action> = <accelerator>` in the global or the
   project EditorConfig; `none` removes the shortcut. Example: `ogmkdev_key_save_current = <Primary>s`.
 - **Current line** is highlighted with the Eclipse color; switch it off with `ogmkdev_current_line = false`.

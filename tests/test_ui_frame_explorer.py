@@ -145,6 +145,8 @@ class ExplorerTests(unittest.TestCase):
         self.assertIsNone(explorer.row_of(self.path("src/app")))
         explorer.tree.expand_row(explorer.store.get_path(src), False)
         self.assertEqual(["app", "tests"], [explorer.store[child][NAME] for child in self.children(explorer, src)])
+        self.assertTrue(explorer.tree.row_expanded(explorer.store.get_path(src)),
+                        "the folder stays open: the row that stood for its entries leaves after they came")
 
     @staticmethod
     def children(explorer, node):

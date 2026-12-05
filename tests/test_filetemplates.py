@@ -89,10 +89,25 @@ class CreateNewFileTest(unittest.TestCase):
         with open(path, encoding="utf-8") as handle:
             self.assertEqual("keep me", handle.read())
 
-    def test_a_name_with_folders_is_refused(self):
-        for name in ("sub/a.php", "..\\a.php", "  ", ".."):
-            with self.assertRaises(ValueError):
+    def test_a_name_that_leaves_the_folder_is_refused(self):
+        for name in ("..\\a.php", "  ", "..", "../a.php", "sub/../../a.php", "/etc/a.php", "sub//a.php", "sub/", "./a.php"):
+            with self.assertRaises(ValueError, msg=name):
                 F.create_new_file(self.folder, name, self.project, {}, TODAY)
+        self.assertEqual([], [name for name in os.listdir(self.folder)], "nothing was written")
+        self.assertEqual(["shop"], os.listdir(self.project))
+
+    def test_a_name_with_folders_makes_the_folders(self):
+        created = F.create_new_file(self.folder, "src/shop/Cart.php", self.project, {}, TODAY)
+        self.assertEqual(os.path.join(self.folder, "src", "shop", "Cart.php"), created.path)
+        self.assertTrue(os.path.isfile(created.path))
+        self.assertEqual("created Cart.php from its file template".replace("Cart.php", "src/shop/Cart.php"), created.message)
+
+    def test_the_template_knows_the_folder_the_file_is_in_not_the_one_the_name_started_from(self):
+        properties = {"ogmkdev_filetemplate_txt": os.path.join(self.project, "t.txt")}
+        with open(properties["ogmkdev_filetemplate_txt"], "w", encoding="utf-8") as handle:
+            handle.write("${folder}:${name}")
+        created = F.create_new_file(self.folder, "docs/readme.txt", self.project, properties, TODAY)
+        self.assertEqual("docs:readme", open(created.path, encoding="utf-8").read())
 
     def test_without_a_template_the_file_is_empty_and_the_message_names_the_setting(self):
         created = F.create_new_file(self.folder, "notes.xyz", self.project, {}, TODAY)

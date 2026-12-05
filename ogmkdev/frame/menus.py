@@ -25,7 +25,7 @@ class Group(NamedTuple):
 MENUS = (
     ("File", (
         ("New Editor", "new-editor", "", "add_editor"),
-        ("New File from Template...", "new-file-template", "", "new_file_from_template"),
+        ("New File...", "new-file", "", "new_file"),
         ("New Class...", "new-class", "", "new_class"),
         ("Open...", "open", "<Control>o", "open_dialog"),
         ("Open Folder...", "open-folder", "<Control><Shift>o", "open_folder"),
@@ -155,6 +155,14 @@ CONTEXT_MENU = (
     ("Show Current File in Files", "ctx-reveal", "reveal_current_file"),
 )
 
+# The right-click menu of the Files tree (the row it was opened on is the one that is meant)
+TREE_MENU = (
+    ("New File...", "tree-new-file", "new_file"),
+    ("New Folder...", "tree-new-folder", "new_folder"),
+    None,
+    ("Copy Path", "tree-copy-path", "copy_tree_path"),
+)
+
 # Entries that are not wired yet (their status line says so); none at the moment
 PENDING: dict = {}
 
@@ -202,12 +210,14 @@ def fill_menu_bar(bar: MenuBar) -> MenuBar:
 
 
 def fill_contexts(contexts: Contexts) -> Contexts:
-    """The right-click menu of the editor area (``editor``) into the context menus of the application."""
-    menu = contexts.menu("editor")
-    for item in CONTEXT_MENU:
-        if item is None:
-            menu.separator()
-        else:
-            label, action, target = item
-            menu.add(label, action, target)
+    """The right-click menus of the editor area (``editor``) and of the Files tree (``tree``) into the context menus of the
+    application."""
+    for name, items in (("editor", CONTEXT_MENU), ("tree", TREE_MENU)):
+        menu = contexts.menu(name)
+        for item in items:
+            if item is None:
+                menu.separator()
+            else:
+                label, action, target = item
+                menu.add(label, action, target)
     return contexts

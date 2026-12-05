@@ -160,12 +160,13 @@ class FolderExplorer(Gtk.Box):
                 self.store.append(node, ["", "", "", None, "", None, False, False, False, NORMAL])  # read when it is opened
 
     def _read_children(self, node: Gtk.TreeIter) -> None:
-        """Replaces the row that stands for the entries of a folder by the entries."""
+        """Replaces the row that stands for the entries of a folder by the entries. The entries are put in first: a row that has no
+        row below it for a moment is shut by the tree, and the folder would not stay open."""
         if self.store.iter_n_children(node) == 1:
             first = self.store.iter_nth_child(node, 0)
             if self.store[first][PATH] == "":
-                self.store.remove(first)
                 self._fill(node, self.store[node][PATH])
+                self.store.remove(first)
 
     def _on_expanded(self, _tree: Gtk.TreeView, iterator: Gtk.TreeIter, _path: Gtk.TreePath) -> None:
         self._read_children(iterator)
