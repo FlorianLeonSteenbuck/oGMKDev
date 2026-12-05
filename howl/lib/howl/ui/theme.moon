@@ -64,6 +64,13 @@ popover.action-popup contents {
   border-radius: 6px;
 }
 
+/* The box beside the list of the code templates: the whole text of the selected template (howl.ui.TemplatePopup).
+   Its width is part of BOX_EXTRA there. */
+.template-preview {
+  border-left: 1px solid alpha(currentColor, 0.3);
+  padding: 0 6px;
+}
+
 scrollbar {
   background-color: #00000000;
 }

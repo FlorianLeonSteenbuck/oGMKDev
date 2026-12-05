@@ -112,5 +112,35 @@ class CursorFlairTests(unittest.TestCase):
                                 theme.contrast_ratio(caret["active"], colors["background"]), f"{mode}/{scheme}")
 
 
+class VeilFlairTests(unittest.TestCase):
+    """A flair is drawn over the text, so what marks text (the row that is selected in a list of the editor, a search hit) is a
+    translucent veil of the accent colour: with an opaque colour the text it marks is gone."""
+
+    NAMES = ("list-selection", "search")
+
+    def test_the_marks_are_translucent_veils(self):
+        from ogmkdev.frame.theme import VEIL_ALPHA, howl_css
+        for mode in theme.MODES:
+            for scheme in theme.SCHEMES:
+                accent = theme.palette(mode, scheme)["accent"]
+                for name in self.NAMES:
+                    self.assertRegex(howl_css(mode, scheme),
+                                     rf"(?m)^flair\.{name} \{{ shape: rectangle; "
+                                     rf"background-color: alpha\({accent}, {VEIL_ALPHA}\); \}}$", f"{mode}/{scheme} {name}")
+        self.assertLess(VEIL_ALPHA, 0.35)
+
+    def test_the_text_under_the_veil_is_still_read(self):
+        from ogmkdev.frame.theme import VEIL_ALPHA, _mix
+        for mode in theme.MODES:
+            for scheme in theme.SCHEMES:
+                colors = theme.palette(mode, scheme)
+
+                def veiled(colour):
+                    return _mix(colour, colors["accent"], VEIL_ALPHA)
+
+                self.assertGreaterEqual(theme.contrast_ratio(veiled(colors["foreground"]), veiled(colors["background"])),
+                                        4.5, f"{mode}/{scheme}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -746,13 +746,17 @@ class Editor extends PropertyObject
         keep_alive: true
       }
 
+  -- (an undo or a redo ends the places of a code template first: its carets would not follow the text)
   undo: =>
+    @template_session\finish! if @template_session
     if @buffer.can_undo
       @buffer\undo!
     else
       log.warn "Can't undo: already at oldest stored revision"
 
-  redo: => @buffer\redo!
+  redo: =>
+    @template_session\finish! if @template_session
+    @buffer\redo!
 
   scroll_up: =>
     @view.first_visible_line -= 1
@@ -789,6 +793,7 @@ class Editor extends PropertyObject
 
   -- private
   _show_buffer: (buffer, opts={}) =>
+    @template_session\finish! if @template_session
     @selection\remove!
     @remove_popup!
 
@@ -928,6 +933,7 @@ class Editor extends PropertyObject
       line.end_pos
 
   release: =>
+    @template_session\finish! if @template_session
     @buffer.last_shown = sys.time! unless @_is_previewing
     @buffer\remove_view_ref!
     @completion_popup\release!
@@ -939,6 +945,8 @@ class Editor extends PropertyObject
 
   _on_key_press: (view, event) =>
     -- print "editor keypress"
+    -- Escape that closes a popup does not also end the places of a code template
+    closed_popup = event.key_name == 'escape' and @pop and @pop.popup.showing
     @remove_popup! if event.key_name == 'escape'
 
     if @pop
@@ -952,9 +960,16 @@ class Editor extends PropertyObject
     else
       @searcher\cancel!
 
+    -- the places of a code template that was put in: Tab goes to the next, Shift+Tab to the previous, Escape ends them
+    if @template_session
+      return true if closed_popup
+      return true if @template_session\on_key_press event
+
     return true if @_multi_key_press event
 
-    if not @view\has_extra_carets! and not bindings.is_capturing and auto_pair.handle event, @
+    -- a place of a template that is selected is replaced by what is typed: a bracket does not enclose it
+    placeholder_selected = @template_session and not @selection.empty
+    if not @view\has_extra_carets! and not bindings.is_capturing and not placeholder_selected and auto_pair.handle event, @
       @remove_popup!
       return true
 
@@ -1084,6 +1099,7 @@ class Editor extends PropertyObject
 
   _on_button_press: (view, event) =>
     @remove_popup!
+    @template_session\finish! if @template_session
     @_gesture = nil
     gesture = @_multi_gesture event
     if gesture

@@ -2,7 +2,8 @@
 
 Body syntax:
 
-    ${name}            variable without a default (stays visible when no value is given)
+    ${name}            variable without a default: it takes the default of another place of that name,
+                       and stays visible as it is when there is none
     ${name:default}    variable with a default
     $0                 cursor position after the expansion
     anything else      literal text (so PHP's $variable needs no escaping)
@@ -66,10 +67,20 @@ def variable_names(body: str) -> List[str]:
     return names
 
 
+def body_defaults(body: str) -> Dict[str, str]:
+    """The default of each variable that says one in the body: the first of its places that does."""
+    defaults: Dict[str, str] = {}
+    for match in _VARIABLE.finditer(body):
+        if match.group(1) and match.group(2) is not None:
+            defaults.setdefault(match.group(1), match.group(2))
+    return defaults
+
+
 def expand(template: Template, values: Optional[Mapping[str, str]] = None) -> Expansion:
     """Replace variables (``values`` override defaults) and locate ``$0``."""
     values = dict(values or {})
     defaults = dict(template.variables)
+    inline = body_defaults(template.body)
     cursor: Optional[int] = None
     pieces: List[str] = []
     last = 0
@@ -86,6 +97,8 @@ def expand(template: Template, values: Optional[Mapping[str, str]] = None) -> Ex
             pieces.append(defaults[name])
         elif inline_default is not None:
             pieces.append(inline_default)
+        elif name in inline:
+            pieces.append(inline[name])
         else:
             pieces.append(match.group(0))
     pieces.append(template.body[last:])
@@ -150,16 +163,26 @@ def registry_for(language: str, dialect: Optional[str], custom: Mapping[str, str
     return TemplateRegistry(list(chosen.values()))
 
 
+def escape(value: str) -> str:
+    """The text of a body or a description as one field of a row of ``howl_rows``: the backslashes, line breaks and
+    tabs written as in EditorConfig values (the opposite of ``unescape``)."""
+    return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
+
+
 def howl_rows(registry: TemplateRegistry) -> str:
     """The templates for the Howl editor (howl/lib/howl/editing/templates.moon): one row per template,
-    "trigger<TAB>body", the body with its backslashes, line breaks and tabs escaped as in EditorConfig values.
-    The templates keep no variables of their own: their defaults are in the bodies."""
+    "trigger<TAB>body", or "trigger<TAB>body<TAB>description" for a template with a description (the editor shows it
+    in the list beside the whole text of the template). The body and the description have their backslashes, line
+    breaks and tabs escaped, as in EditorConfig values. The templates keep no variables of their own: their defaults
+    are in the bodies."""
     rows = []
     for template in registry.templates:
         if template.variables:
             raise ValueError(f"template {template.trigger!r} has variables, which the Howl editor does not take")
-        body = template.body.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
-        rows.append(f"{template.trigger}\t{body}")
+        row = f"{template.trigger}\t{escape(template.body)}"
+        if template.description:
+            row += f"\t{escape(template.description)}"
+        rows.append(row)
     return "\n".join(rows)
 
 

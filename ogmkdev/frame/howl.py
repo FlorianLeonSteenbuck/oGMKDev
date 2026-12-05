@@ -6,6 +6,8 @@ import ctypes
 import os
 from typing import List, Optional, Tuple
 
+from ..templates import unescape
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # A package installs the library and Howl's Lua files elsewhere: the starter sets these variables
 HOWL_ROOT = os.environ.get("OGMKDEV_HOWL_ROOT") or os.path.join(ROOT, "howl")
@@ -231,6 +233,25 @@ class Editors:
         """Whether the file of the Howl buffer of ``path`` changed on disk since the buffer read or saved it. Howl does not
         overwrite such a file (it has no prompt to ask in): the frame asks first, then saves with save-overwrite."""
         return self.call("modified_on_disk", os.path.abspath(path)) == "1"
+
+    def template_state(self, path: str) -> Optional[dict]:
+        """The code templates in the Howl editor that shows ``path``: ``popup`` is the trigger of the template that is selected
+        in the popup of the templates (None without such a popup) and ``preview`` the text of its box; ``stop`` and ``stops`` tell
+        which place of the template that was put in the cursor is at, and how many places there are (0 and 0 without one);
+        ``places`` are the texts of the places of that stop (several for places of the same name). None without an editor."""
+        row = self.call("template_state", os.path.abspath(path))
+        if not row:
+            return None
+        fields = [unescape(field) for field in row.split("\t")]
+        if len(fields) < 4 or not (fields[2].isdigit() and fields[3].isdigit()):
+            return None
+        return {
+            "popup": fields[0] or None,
+            "preview": fields[1],
+            "stop": int(fields[2]),
+            "stops": int(fields[3]),
+            "places": fields[4:],
+        }
 
     def view_state(self, path: str) -> Optional[dict]:
         """The view of the editor that shows ``path``: the first and the last visible line, how far the styling goes (the

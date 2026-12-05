@@ -321,6 +321,32 @@ class Application extends PropertyObject
         }, '\t'
       ''
 
+    -- the code templates in the editor that shows a file, tab separated: the trigger of the template that is selected in the
+    -- popup of the templates ('' without such a popup), the text of its preview box, the stop of the places that the cursor is
+    -- at and the number of stops (0 and 0 without a session of places), and then the text of each place of that stop. Texts
+    -- have a backslash, a line break and a tab written as \\, \n and \t, as in the rows of HOWL_EMBED_TEMPLATES
+    api.template_state = (path) ->
+      file = File(path)
+      escapes = {'\\': '\\\\', '\n': '\\n', '\t': '\\t'}
+      escape = (text) -> (text\gsub '[\\\n\t]', escapes)
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file
+        popup = ed.popup
+        selected = popup and typeof(popup) == 'TemplatePopup' and popup.selected
+        session = ed.template_session
+        fields = {
+          selected and selected.trigger or '',
+          selected and escape(popup.preview_text) or '',
+          session and session.current or 0,
+          session and #session.stops or 0,
+        }
+        if session
+          for text in *session\texts!
+            fields[#fields + 1] = escape text
+        return table.concat fields, '\t'
+      ''
+
     -- the shape of the cursor and of the extra carets, and whether it blinks, tab separated: the style (line, block or
     -- underline) and the blink interval in milliseconds (0 is steady). Given as the argument they are set first, an empty
     -- argument only asks; the answer is what holds now

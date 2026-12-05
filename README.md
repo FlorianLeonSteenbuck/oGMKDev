@@ -104,8 +104,10 @@ grammar or language server. Every language here is implemented in this repositor
   shebang lines and EditorConfig overrides.
 - Diagnostics: the Problems tab lists them with their messages, and Howl shows each message at its line
   (`ogmkdev_diagnostic_marks = off` removes the hints).
-- Variable-based code templates with Ctrl+Space: the trigger before the cursor expands to its template,
-  built in or from EditorConfig. A word without a template gets Howl's completion.
+- Variable-based code templates with Ctrl+Space: a popup lists the templates whose trigger begins with the word before the
+  cursor, built in or from EditorConfig, beside a big box with the whole text of the selected one (its places outlined, a bar
+  where the cursor will go). Tab puts it in and goes on from place to place; places of the same name are edited together,
+  each with a caret of its own. A word without a template gets Howl's completion.
 - Breakpoints (F9) in the gutter, run configurations, and GDB (GDB/MI) and XDebug (DBGp)
   debugging: continue, step over, step into, step out, stop, watch expressions, current-line marker.
 - Find next, undo and redo.
@@ -121,7 +123,8 @@ grammar or language server. Every language here is implemented in this repositor
 |---|---|
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+W | new / open / save / close tab |
 | Ctrl+F | search forward in the editor (Howl's search); Enter for the next match |
-| Ctrl+Space | code template of the word before the cursor; otherwise Howl's completion |
+| Ctrl+Space | the code templates of the word before the cursor, with the whole text of the selected one (Up / Down choose, Tab, Enter or Ctrl+Space put it in); otherwise Howl's completion |
+| Tab / Shift+Tab, Escape | in a template that was put in: the next / previous place, and end the places where the cursor is |
 | Ctrl+Z / Ctrl+Shift+Z | undo / redo |
 | Alt+click, Ctrl+Shift+click | put an extra caret where the mouse is, or take it away |
 | Ctrl+Alt+Up / Ctrl+Alt+Down | add a caret above the topmost / below the bottommost caret |
@@ -528,9 +531,27 @@ the native part alone. The toolchain is not in the repository (see `native/READM
 ## Templates
 
 Every language has built-in templates (PHP, Python 2/3/PyPy, ECMAScript, TypeScript, TSX, JSX,
-SQL with dialect variants, Markdown, BareDown, HTML, JSON, CSS, Mustache, Twig). Ctrl+Space expands the word
-before the cursor when it is a trigger (`fn`, `class`, `div`, ...): the template replaces the word and
-the cursor goes to `$0`. Any other word gets Howl's completion.
+SQL with dialect variants, Markdown, BareDown, HTML, JSON, CSS, Mustache, Twig). Ctrl+Space shows the
+templates whose trigger begins with the word before the cursor (`fn`, `class`, `div`, ...): a list of the
+triggers with their descriptions, and beside it a big box with the **whole text of the selected template**, as it
+will be put in. The places of the template are outlined in the box and a bar stands where the cursor will go
+(`$0`). Up and Down choose another template, Tab, Enter or a second Ctrl+Space put the chosen one in, Escape
+closes the popup. Any other word gets Howl's completion.
+
+![The code templates beside the whole text of the selected one](samples/shop/screenshots/templates.png)
+
+![The same in the dark mode](samples/shop/screenshots/templates-dark.png)
+
+Once a template is in, its **places** are walked with Tab: the first place is selected, so that typing
+replaces its default; Tab goes to the next place, Shift+Tab to the previous one, and after the last place the cursor
+goes to `$0` and the places end (Escape ends them where the cursor is; a click, another file or a cursor that
+leaves the template end them too). The other places are outlined while they last. **Places of the same name are
+edited together**: they are the carets of a multiple selection (see Multiple Cursors), so what is typed, deleted
+or undone goes to each of them at once, and the text stays the same in all of them.
+
+![The places of a template, the same name edited at once](samples/shop/screenshots/template-places.png)
+
+![The same in the dark mode](samples/shop/screenshots/template-places-dark.png)
 
 Templates are configured in EditorConfig as `ogmkdev_template_<trigger>` properties. Escapes
 `\n`, `\t` and `\\` are allowed in the value. Sections select the files, and directories can be
@@ -548,8 +569,17 @@ ogmkdev_template_todo = // TODO(legacy): $0
 ```
 
 A configured template applies to every file its section matches, whatever the language, and
-replaces a built-in template with the same trigger. In a body, `${name:default}` is replaced by its
-default, `${name}` without a default stays as written, and `$0` is where the cursor goes.
+replaces a built-in template with the same trigger; the list shows it as "defined in .editorconfig".
+In a body, `${name:default}` is a place with its default text, and `${name}` is a place of the same
+name: it shows the default of another place of that name (`<${tag:div}>$0</${tag}>` is `<div></div>`), or
+as written when there is none. `$0` is where the cursor goes at the end, `$$` is a dollar in front of a
+variable (`$${name:x}` is `$x`) and any other `$` is text. The lines of a template after the first one are
+indented like the line that gets it.
+
+The popup is `howl/lib/howl/ui/template_popup.moon`, the places are `howl/lib/howl/editing/template_session.moon`, and
+`howl/lib/howl/editing/templates.moon` ties them to Ctrl+Space. Their specs are `howl/spec/editing/templates_spec.moon`,
+`template_session_spec.moon` and `howl/spec/ui/template_popup_spec.moon`; `tests/test_ui_frame_templates.py` drives the whole
+thing through the real keys (xdotool on Xvfb).
 
 ## Layout of the repository
 

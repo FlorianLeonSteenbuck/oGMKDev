@@ -62,6 +62,17 @@ def cursor_flairs(colors: Dict[str, str]) -> list:
     ]
 
 
+# How much of the accent colour the text that a flair marks is veiled with: the row that is selected in a list of the editor
+# (the completion, the code templates) and a hit of a search
+VEIL_ALPHA = 0.22
+
+
+def veil_flair(name: str, colors: Dict[str, str]) -> str:
+    """The flair rule ``name``: a veil of the accent colour. A flair is drawn over the text, not under it, so the veil is
+    translucent; an opaque one would hide the text it marks."""
+    return f"flair.{name} {{ shape: rectangle; background-color: alpha({colors['accent']}, {VEIL_ALPHA}); }}"
+
+
 def tone_colours(mode: str, colors: Dict[str, str]) -> Dict[str, str]:
     """The colours the icons of the toolbar take by their role, from the palette (they are the colours of the folder roles in the
     tree, so run is the green of the tests and the debugger steps are the blue of the sources): ``run``, ``stop`` (also the
@@ -114,10 +125,10 @@ def howl_css(mode: str, scheme: str) -> str:
         f"scrollbar range trough slider {{ min-width: 6px; min-height: 6px; border-radius: 3px; "
         f"background-color: alpha({colors['foreground']}, 0.22); }}",
         f"scrollbar range {{ background-color: transparent; }}",
-        f"flair.search {{  shape: rectangle; background-color: {colors['selection']}; }}",
+        veil_flair("search", colors),
         # the edge line (eclipse-style margin) at the column of the file's max_line_length
         f"flair.edge_line {{ shape: pipe; border-color: {colors['gutter_foreground']}; width: 1px; }}",
-        f"flair.list-selection {{  shape: rectangle; background-color: {colors['selection']}; }}",
+        veil_flair("list-selection", colors),
         *cursor_flairs(colors),
         # the editor is the editing surface only: no title bar, no processes, activity or inspection
         # indicators; the cursor position (footer) stays

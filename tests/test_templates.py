@@ -16,6 +16,13 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(T.expand(tpl).text, "SELECT ${columns} FROM t")
         self.assertEqual(T.variable_names(tpl.body), ["columns", "table"])
 
+    def test_a_variable_without_a_default_takes_the_default_of_its_name(self):
+        tpl = T.Template("t", "html", "<${tag:div}>$0</${tag}>")
+        self.assertEqual(T.expand(tpl).text, "<div></div>")
+        self.assertEqual(T.expand(tpl, {"tag": "p"}).text, "<p></p>")
+        self.assertEqual(T.expand(T.Template("t", "html", "${a} and ${a:one}")).text, "one and one")
+        self.assertEqual(T.body_defaults("${a} ${b:x} ${a:y} ${a:z}"), {"b": "x", "a": "y"})
+
     def test_php_dollar_variables_are_literal(self):
         tpl = T.Template("t", "php", "$${name:x} = 1;")
         self.assertEqual(T.expand(tpl).text, "$x = 1;")
