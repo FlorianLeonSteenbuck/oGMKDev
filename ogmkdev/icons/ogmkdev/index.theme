@@ -1,0 +1,26 @@
+[Icon Theme]
+Name=oGMKDev
+Comment=Flat symbolic icons of oGMKDev: GTK paints them in the colour of the widget, so they follow the light and the dark palette
+Inherits=Adwaita,hicolor
+Directories=scalable/actions,scalable/places,scalable/mimetypes
+
+[scalable/actions]
+Context=Actions
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[scalable/places]
+Context=Places
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[scalable/mimetypes]
+Context=MimeTypes
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable

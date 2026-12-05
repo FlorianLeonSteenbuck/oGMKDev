@@ -110,23 +110,101 @@ STYLE_NAMES = tuple(tag_properties(BASE["light"]).keys())
 
 
 def css(colors: Dict[str, str]) -> str:
-    """Widget colors: window chrome (menus, toolbar, tabs, panels) and the text areas."""
+    """Widget colors and shapes: window chrome (menus, toolbar, tabs, panels) and the text areas.
+
+    The look is flat: no bevels, no heavy borders. Buttons, tabs and menu entries have no border until they are hovered, a hairline
+    in the border colour separates the parts, the corners are rounded a little, and the state of a widget is a tint of the text
+    colour (hover) or of the accent (selection, menu entry under the pointer, open menu, active tab), so the same rules fit the
+    light and the dark palette. Colours only come from ``colors``."""
     chrome = f"background-color: {colors['chrome']}; color: {colors['chrome_text']}; border-color: {colors['chrome_border']};"
     field = f"background-color: {colors['background']}; color: {colors['foreground']};"
     selected = f"background-color: {colors['selection']}; color: {colors['foreground']};"
+    text, line, accent = colors["foreground"], colors["chrome_border"], colors["accent"]
+    hover, pressed, tint = f"alpha({text}, 0.09)", f"alpha({text}, 0.16)", f"alpha({accent}, 0.20)"
     return "\n".join([
+        # ---- colours
         "scrolledwindow, viewport, grid { " + chrome + " }",
-        "toolbar button, button { border-radius: 0; box-shadow: none; min-height: 0; padding: 2px 6px; }",
-        "window, .background, dialog, popover, popover contents, menu, menubar, menuitem, toolbar, "
-        "notebook > header, notebook > header > tabs > tab, statusbar, paned > separator, "
-        "button, label, box { " + chrome + " }",
-        "button { background-image: none; }",
+        "window, .background, dialog, popover, popover contents, menubar, toolbar, notebook > header, statusbar, "
+        "paned > separator, button, label, box { " + chrome + " }",
         "entry, searchentry, list, listbox, treeview, treeview.view { " + field + " }",
-        "row:selected, treeview.view:selected, menu menuitem:hover, menubar > menuitem:hover, "
-        "popover.menu modelbutton:hover, popover.menu modelbutton:focus { " + selected + " }",
+        "row:selected, treeview.view:selected { " + selected + " }",
         f"textview text {{ {field} }}",
         f"textview border {{ background-color: {colors['gutter_background']}; "
         f"color: {colors['gutter_foreground']}; }}",
+        # ---- shapes: the colour rules above paint labels and boxes too, so what sits on a button or an entry is transparent
+        "button label, button box, button image, modelbutton label, modelbutton box, menubar > item label, "
+        "notebook > header tab label, notebook > header tab box { background-color: transparent; }",
+        # buttons: flat, a tint on hover and while pressed; a button that is not flat (a dialog's) has a hairline
+        "button { background-image: none; box-shadow: none; border: 1px solid transparent; border-radius: 4px; "
+        "min-height: 0; min-width: 0; padding: 3px 8px; background-color: transparent; }",
+        f"button:not(.flat) {{ border-color: {line}; background-color: alpha({text}, 0.04); }}",
+        f"button:hover {{ background-color: {hover}; }}",
+        f"button:active, button:checked {{ background-color: {pressed}; }}",
+        "button:disabled { opacity: 0.45; }",
+        f"button:focus-visible {{ outline: 2px solid alpha({accent}, 0.6); outline-offset: -2px; }}",
+        # entries
+        f"entry, searchentry {{ border: 1px solid {line}; border-radius: 4px; box-shadow: none; min-height: 0; "
+        f"padding: 3px 6px; }}",
+        f"entry:focus-within, searchentry:focus-within {{ border-color: {accent}; "
+        f"box-shadow: 0 0 0 1px alpha({accent}, 0.35); }}",
+        # spin buttons: one field with a hairline, its two buttons divided by hairlines
+        f"spinbutton {{ {field} border: 1px solid {line}; border-radius: 4px; box-shadow: none; }}",
+        f"spinbutton:focus-within {{ border-color: {accent}; box-shadow: 0 0 0 1px alpha({accent}, 0.35); }}",
+        "spinbutton > text { background-color: transparent; border: none; box-shadow: none; min-height: 0; "
+        "padding: 3px 6px; }",
+        f"spinbutton > button {{ border: none; border-left: 1px solid {line}; border-radius: 0; "
+        f"background-color: transparent; }}",
+        # check marks and radio buttons take the accent when they are on
+        f"check, radio {{ {field} background-image: none; border: 1px solid {line}; box-shadow: none; "
+        f"min-width: 14px; min-height: 14px; }}",
+        f"check {{ border-radius: 3px; }}",
+        f"check:hover, radio:hover {{ border-color: {accent}; }}",
+        f"check:checked, check:indeterminate, radio:checked, radio:indeterminate {{ background-color: {accent}; "
+        f"border-color: {accent}; color: {colors['background']}; }}",
+        # progress and levels
+        f"progressbar > trough, levelbar > trough {{ background-color: alpha({text}, 0.12); border: none; "
+        f"border-radius: 3px; min-height: 6px; box-shadow: none; }}",
+        f"progressbar > trough > progress, levelbar block.filled {{ background-color: {accent}; border: none; "
+        f"border-radius: 3px; min-height: 6px; box-shadow: none; }}",
+        f"levelbar block.empty {{ background-color: transparent; border: none; }}",
+        # the tooltips of the frame (GTK's are a dark bubble on every palette)
+        f"tooltip, tooltip.background {{ background-color: {colors['chrome']}; color: {colors['chrome_text']}; "
+        f"border: 1px solid {line}; border-radius: 4px; box-shadow: 0 2px 8px alpha(#000000, 0.2); }}",
+        # the tabs: no frames and no separators, a line of the accent under the tab that is shown
+        # (the handle of a paned reaches into the first pixels of the tab bar below it, 9 pixels around its line: the tabs start
+        # below that, or the press on a tab would drag the divider and not the tab)
+        "notebook > header { border: none; box-shadow: none; padding: 0; min-height: 0; }",
+        "notebook > header.top { padding-top: 4px; }",
+        f"notebook > header.top {{ border-bottom: 1px solid {line}; }}",
+        f"notebook > header.bottom {{ border-top: 1px solid {line}; }}",
+        f"notebook > header.left {{ border-right: 1px solid {line}; }}",
+        f"notebook > header.right {{ border-left: 1px solid {line}; }}",
+        "notebook > header tab { border: none; border-radius: 0; box-shadow: none; background-color: transparent; "
+        "background-image: none; min-height: 22px; min-width: 0; padding: 4px 12px; margin: 0; }",
+        f"notebook > header tab:hover {{ background-color: {hover}; }}",
+        f"notebook > header.top tab:checked {{ box-shadow: inset 0 -2px {accent}; }}",
+        f"notebook > header.bottom tab:checked {{ box-shadow: inset 0 2px {accent}; }}",
+        f"notebook > header.left tab:checked {{ box-shadow: inset -2px 0 {accent}; }}",
+        f"notebook > header.right tab:checked {{ box-shadow: inset 2px 0 {accent}; }}",
+        "notebook > header tab button { padding: 1px; min-height: 0; min-width: 0; margin: 0 0 0 4px; }",
+        # the dividers between panes are a hairline (a handle that is wide has a hairline in the middle)
+        f"paned > separator {{ min-width: 1px; min-height: 1px; border: none; background-image: none; "
+        f"background-color: {line}; }}",
+        f"paned.horizontal > separator.wide {{ min-width: 5px; background-color: transparent; "
+        f"background-image: linear-gradient(to right, transparent 2px, {line} 2px, {line} 3px, transparent 3px); }}",
+        f"paned.vertical > separator.wide {{ min-height: 5px; background-color: transparent; "
+        f"background-image: linear-gradient(to bottom, transparent 2px, {line} 2px, {line} 3px, transparent 3px); }}",
+        # the menu bar and the menus: rounded entries with a tint of the accent, a hairline around the popup
+        "menubar { padding: 0 4px; border: none; box-shadow: none; }",
+        "menubar > item { border-radius: 4px; padding: 3px 10px; margin: 2px 0; min-height: 0; }",
+        f"menubar > item:hover, menubar > item:checked {{ background-color: {tint}; }}",
+        f"popover.menu > contents {{ border: 1px solid {line}; border-radius: 8px; padding: 4px; "
+        f"box-shadow: 0 4px 14px alpha(#000000, 0.22); }}",
+        "popover.menu modelbutton { border-radius: 4px; padding: 4px 10px; min-height: 0; min-width: 0; }",
+        # (:selected is the entry the keyboard is on; GTK's own theme paints it light grey with black text, whatever the palette)
+        f"popover.menu modelbutton:hover, popover.menu modelbutton:focus, popover.menu modelbutton:selected "
+        f"{{ background-color: {tint}; color: {text}; }}",
+        f"popover.menu separator {{ min-height: 1px; margin: 4px 2px; background-color: {line}; }}",
         "",
     ])
 

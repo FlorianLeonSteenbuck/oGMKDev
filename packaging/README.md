@@ -52,8 +52,8 @@ The layout is the same for both packages (`packaging/install-tree.sh`):
   frame with the first Python 3 that has GTK 4 (`python3 -m ogmkdev.frame`).
 - `/usr/lib/ogmkdev/libhowl.so` (the Debian package), or `/usr/lib64/ogmkdev/libhowl.so` (the RPM on 64-bit
   systems, where `install-tree.sh` gets the library directory `%{_libdir}`): Howl as a library.
-- `/usr/share/ogmkdev/ogmkdev`: the Python package; `/usr/share/ogmkdev/howl`: Howl's `lib`, `bundles`,
-  `share` and `fonts`.
+- `/usr/share/ogmkdev/ogmkdev`: the Python package, with the icon theme of the frame (`icons/ogmkdev`: symbolic SVGs, no system
+  icon theme is needed); `/usr/share/ogmkdev/howl`: Howl's `lib`, `bundles`, `share` and `fonts`.
 - The desktop entry, the logo and the documentation.
 
 Build dependencies: `dpkg-dev` for the `.deb`; `rpm-build` (openSUSE) for the `.rpm`.

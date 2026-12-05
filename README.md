@@ -57,6 +57,26 @@ grammar or language server. Every language here is implemented in this repositor
   editor from that kit, so an entry added to the kit is a menu entry like the others (see *Extending the menus*). The toolbar is
   the table `TOOLBAR` (`ogmkdev/frame/window.py`). The Tools menu groups its entries in submenus: Navigate, New Component,
   Index, Tests and Git; Edit has the submenu Multiple Cursors.
+- **Icons** come from a theme of our own, `ogmkdev/icons/ogmkdev`, and never from the icon theme of the system, so the frame looks
+  the same on every desktop and platform. They are flat symbolic SVGs: GTK paints a symbolic icon in the colour of its widget, so
+  one file is dark on the light palette and light on the dark one. The toolbar gives an icon the colour of its role, taken from the
+  palette (`tone_colours` in `ogmkdev/frame/theme.py`): run is the green of the test folders, the breakpoint and Stop are red, the
+  debugger steps are the blue of the source folders, the inspection is amber. The theme also draws the icons GTK asks for in its own
+  widgets (the arrows of submenus, tabs and tree, check marks, the magnifier of the search field), so no other theme is consulted.
+  The files are drawn by `tools/make_icons.py` (flat shapes from points, no strokes, because GTK colours only fills); to add an
+  icon, add it there, run `python3 tools/make_icons.py`, and use its name. `tests/test_ui_frame_icons.py` fails for an icon name the
+  code uses that the theme does not draw, and compares the files with what the script draws.
+- **The look is flat** (`css()` in `ogmkdev/theme.py`, plus `frame_css` in `ogmkdev/frame/theme.py`): no bevels and no heavy borders
+  (at most two pixels, and only where a thing needs it). A button, a tab or a menu entry has no frame until the pointer is on it; a
+  hairline in the border colour divides the parts; the corners are rounded a little. The state of a widget is a tint, so the same
+  rules fit the light and the dark palette: a tint of the text colour for hover and pressed, a tint of the accent for the selected
+  menu entry, the open menu and the field that has the focus, a line of the accent under the tab that is shown, and the accent for a
+  check mark that is on, a progress bar and the focus of a spin button or an entry. Colours only come from the palette. The frame
+  has the font of the desktop; Howl's editor font stays on Howl's own widgets (the text, the gutter, the indicators of the footer)
+  and on its popups (`.content-box` and `popover:not(.menu)` in `howl/lib/howl/ui/theme.moon`), and never on the whole window.
+  A tab is at least 30 pixels high and the tab bar starts a few pixels under the divider above it: the handle of a divider reaches
+  into the first pixels below it, and a press there would drag the divider instead of the tab.
+  `tests/test_ui_frame_look.py` reads the CSS and looks at the pixels GTK really draws.
 - Left panel: project files (lazy tree), run configurations, hierarchy, structure, history and Git.
   Bottom panel: console, tests, variables and watches, problems, search, TODO, changes, preview, index and resources.
   Right panel: empty until a tab is dragged there (or moved there with the tab menu).
@@ -447,6 +467,7 @@ default, `${name}` without a default stays as written, and `$0` is where the cur
 | Path | Contents |
 |---|---|
 | `ogmkdev/frame/` | GTK 4 window (`window.py` and its mixins): menus, panes, panels, debugging, index and project tools; `shell.py` shows the layout of the tool widgets (notebooks, drop strips, tool windows), `dock.py` is the frame's API for it (`add_tool`, `show_tool`, `tool_on_top`) |
+| `ogmkdev/icons/ogmkdev/` | the icon theme of the frame: symbolic SVGs, drawn by `tools/make_icons.py`; `ogmkdev/frame/icons.py` installs it |
 | `ogmkdev/kit/` | the kits: separate APIs (widgets, windows, dialogs, storage, settings, menus, interact, channels), standard library only, no kit uses another kit, nothing is an event (`tests/test_kit_rules.py` keeps these rules) |
 | `ogmkdev/manage/` | only the facades that hold the kits together (Widgets, Windows, Dialogs, Storage, Settings), the service manager and `Manage`, which the frame makes once; no GTK |
 | `ogmkdev/document.py` | document model (text, settings, language, diagnostics), no GUI |
@@ -485,7 +506,7 @@ projects) and Java (Maven or Gradle, reading their JUnit reports). A runner whos
 the reason. Stopping a runner ends its process group; a double click on a test opens its file at its line.
 
 System packages: `python3-gi`, `python3-gi-cairo` (`python3-gobject-cairo` on openSUSE),
-`gir1.2-gtk-4.0`, and an icon theme with the standard action icons (Humanity or Adwaita). The integration tests use `gdb`, `gcc`, and
+`gir1.2-gtk-4.0`; the icons are our own (no icon theme of the system is needed). The integration tests use `gdb`, `gcc`, and
 `php-cli` with `php-xdebug` when installed; otherwise they are skipped.
 
 ## Open items

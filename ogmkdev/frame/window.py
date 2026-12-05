@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Optional, Sequence, Union
+from typing import NamedTuple, Optional, Sequence, Union
 
 import gi
 
@@ -25,7 +25,7 @@ from ogmkdev import projects as projects_file  # noqa: E402
 from ogmkdev import jetbrains as jetbrains_import  # noqa: E402
 from ogmkdev import php_paths  # noqa: E402
 from ogmkdev.preview import kind_of as preview_kind  # noqa: E402
-from . import theme  # noqa: E402
+from . import icons, theme  # noqa: E402
 from .editors import EditorArea  # noqa: E402
 from .howl import Editors  # noqa: E402
 from .links_dialog import LinksDialog  # noqa: E402
@@ -46,33 +46,43 @@ from ogmkdev.manage import Manage  # noqa: E402
 
 HIDDEN_NAMES = {".git", "node_modules", "__pycache__"}
 LOOSE_LABEL = "Loose files"  # the tree entry for open files the tree does not show
-ICON_THEME = "Humanity"
 APP_ICON = "ogmkdev"       # the logo (packaging/logo.svg) is installed under this name in the hicolor theme
 EDGE_COLUMN_DEFAULT = 120  # the edge line when the file's EditorConfig sets no max_line_length
 AUTOSAVE_SECONDS = 2       # a modified file is saved this long after it was changed (autosave)
 
-# Toolbar: icon, tooltip, target (None for a separator)
+
+class ToolbarItem(NamedTuple):
+    """A button of the toolbar: the icon (from the icon theme of the frame, ogmkdev/icons), the tooltip, the target (a Frame
+    method, or "howl:<command>") and the tone, the role that gives the icon its colour (``tone_colours`` in theme.py)."""
+
+    icon: str
+    tooltip: str
+    target: str
+    tone: str = ""
+
+
+# The toolbar: None is a separator, "spacer" pushes what follows to the right
 TOOLBAR = (
-    ("document-new", "New Editor", "add_editor"),
-    ("document-open", "Open", "open_dialog"),
-    ("document-save", "Save", "save_current"),
+    ToolbarItem("document-new-symbolic", "New Editor", "add_editor"),
+    ToolbarItem("document-open-symbolic", "Open", "open_dialog"),
+    ToolbarItem("document-save-symbolic", "Save", "save_current"),
     None,
-    ("edit-undo", "Undo", "howl:editor-undo"),
-    ("edit-redo", "Redo", "howl:editor-redo"),
-    ("edit-find", "Find", "focus_find"),
+    ToolbarItem("edit-undo-symbolic", "Undo", "howl:editor-undo"),
+    ToolbarItem("edit-redo-symbolic", "Redo", "howl:editor-redo"),
+    ToolbarItem("edit-find-symbolic", "Find", "focus_find"),
     None,
-    ("go-jump", "Show current file in Files", "reveal_current_file"),
+    ToolbarItem("ogmkdev-reveal-symbolic", "Show current file in Files", "reveal_current_file"),
     None,
     "spacer",
-    ("media-playback-start", "Run", "run_selected"),
-    ("system-run", "Run configurations", "show_run_tab"),
-    ("media-record", "Toggle breakpoint (F9)", "howl:breakpoint-toggle"),
-    ("media-skip-forward", "Step over", "step_over"),
-    ("go-down", "Step into", "step_into"),
-    ("go-up", "Step out", "step_out"),
-    ("media-playback-stop", "Stop", "stop_process"),
+    ToolbarItem("media-playback-start-symbolic", "Run", "run_selected", "run"),
+    ToolbarItem("system-run-symbolic", "Run configurations", "show_run_tab"),
+    ToolbarItem("ogmkdev-breakpoint-symbolic", "Toggle breakpoint (F9)", "howl:breakpoint-toggle", "stop"),
+    ToolbarItem("ogmkdev-step-over-symbolic", "Step over", "step_over", "debug"),
+    ToolbarItem("ogmkdev-step-into-symbolic", "Step into", "step_into", "debug"),
+    ToolbarItem("ogmkdev-step-out-symbolic", "Step out", "step_out", "debug"),
+    ToolbarItem("media-playback-stop-symbolic", "Stop", "stop_process", "stop"),
     None,
-    ("dialog-warning", "Inspect project (all its folders)", "inspect_folder"),
+    ToolbarItem("dialog-warning-symbolic", "Inspect project (all its folders)", "inspect_folder", "attention"),
 )
 
 _frame_provider: Optional[Gtk.CssProvider] = None
@@ -85,7 +95,7 @@ def install_frame_css(mode: str, scheme: str) -> None:
     if _frame_provider is None:
         _frame_provider = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(display, _frame_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
-        Gtk.Settings.get_for_display(display).set_property("gtk-icon-theme-name", ICON_THEME)
+        icons.install(display)  # the icons come from the theme of the frame, not from the system's
     _frame_provider.load_from_string(theme.frame_css(mode, scheme))
 
 
@@ -380,7 +390,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
     def _refresh_role_colours(self) -> None:
         """The folder rows of the tree keep the colour of their role, which depends on the mode."""
         def refresh(model, _path, iterator):
-            if model[iterator][2] == "folder":
+            if model[iterator][2] == icons.FOLDER:
                 model[iterator][3] = self._role_colour(model[iterator][1])
             return False  # keep walking the tree
 
@@ -406,11 +416,12 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
                 separator.set_margin_end(4)
                 bar.append(separator)
                 continue
-            icon, tooltip, target = item
-            button = Gtk.Button.new_from_icon_name(icon)
-            button.set_tooltip_text(tooltip)
+            button = Gtk.Button.new_from_icon_name(item.icon)
+            button.set_tooltip_text(item.tooltip)
             button.add_css_class("flat")
-            button.connect("clicked", lambda _b, t=target: self._run_target(t))
+            if item.tone:
+                button.add_css_class(f"tone-{item.tone}")  # the icon takes the colour of its role
+            button.connect("clicked", lambda _b, t=item.target: self._run_target(t))
             bar.append(button)
         return bar
 
@@ -514,7 +525,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
 
     def _populate_tree(self) -> None:
         for folder in self.workspace.folders:
-            node = self.tree_store.append(None, [os.path.basename(folder) or folder, folder, "folder", None])
+            node = self.tree_store.append(None, [os.path.basename(folder) or folder, folder, icons.FOLDER, None])
             self._fill(node, folder)
             self.tree.expand_row(self.tree_store.get_path(node), False)
 
@@ -528,7 +539,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
                 continue
             is_dir = entry.is_dir(follow_symlinks=False)
             node = self.tree_store.append(parent, [entry.name, entry.path,
-                                                   "folder" if is_dir else "text-x-generic",
+                                                   icons.FOLDER if is_dir else icons.FILE,
                                                    self._role_colour(entry.path) if is_dir else None])
             if is_dir:
                 self.tree_store.append(node, ["", "", "", None])  # filled when the folder is expanded
@@ -568,9 +579,9 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
                 continue
             root = self._loose_iter()
             if root is None:
-                root = self.tree_store.append(None, [LOOSE_LABEL, "", "document-properties", None])
+                root = self.tree_store.append(None, [LOOSE_LABEL, "", icons.LOOSE, None])
                 self._loose_ref = Gtk.TreeRowReference.new(self.tree_store, self.tree_store.get_path(root))
-            self.tree_store.append(root, [os.path.basename(path), path, "text-x-generic", None])
+            self.tree_store.append(root, [os.path.basename(path), path, icons.FILE, None])
             self.tree.expand_row(self.tree_store.get_path(root), False)
         root = self._loose_iter()
         if root is not None and not self.tree_store.iter_n_children(root):

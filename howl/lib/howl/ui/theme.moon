@@ -36,12 +36,16 @@ Gtk.StyleContext.add_provider_for_display display, css_provider, 7000
 base_css = [[
 /* Base settings */
 
-window {
+/* The editor font is the font of the editor's own widgets (the text, the gutter, the indicators of the footer) and of Howl's
+   popups. Not of the whole window: an application around the editor, like the oGMKDev frame, keeps the font of the desktop
+   for its menus, tabs, trees and dialogs. */
+.content-box {
   font-size: ${font_size}pt;
   font-family: ${font};
 }
 
-popover {
+/* Howl's popups; a menu (a GtkPopoverMenu has the class 'menu') is not one of them and keeps its own look */
+popover:not(.menu) {
   padding: 0px;
   background-color: #00000000;
   border-radius: 0;
@@ -49,9 +53,8 @@ popover {
   font-family: ${font};
 }
 
-popover arrow {
-  background: red;
-}
+/* No rule on 'popover arrow' here: it matches every arrow node inside a popover, the submenu arrows of the menus among them
+   (they were drawn in red). A popover's own tip is 'popover > arrow', and Howl's popups have none. */
 
 /* Popups opened by an explicit action stand out more than those that appear
    while typing, such as completions */

@@ -15,7 +15,7 @@ try:
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
-    from ogmkdev.frame import theme as frame_theme  # noqa: E402
+    from ogmkdev.frame import icons, theme as frame_theme  # noqa: E402
     from ogmkdev.frame.howl import LIBRARY  # noqa: E402
     from ogmkdev.frame.settings_dialog import SettingsDialog  # noqa: E402
     from ogmkdev.frame.window import Frame, theme_folder  # noqa: E402
@@ -77,7 +77,7 @@ class ThemeTests(unittest.TestCase):
         colours = []
 
         def visit(model, _path, iterator):
-            if model[iterator][2] == "folder" and model[iterator][0] == name:
+            if model[iterator][2] == icons.FOLDER and model[iterator][0] == name:
                 colours.append(model[iterator][3])
             return False
 

@@ -62,12 +62,29 @@ def cursor_flairs(colors: Dict[str, str]) -> list:
     ]
 
 
+def tone_colours(mode: str, colors: Dict[str, str]) -> Dict[str, str]:
+    """The colours the icons of the toolbar take by their role, from the palette (they are the colours of the folder roles in the
+    tree, so run is the green of the tests and the debugger steps are the blue of the sources): ``run``, ``stop`` (also the
+    breakpoint), ``debug``, ``attention`` and ``accent``. An icon without a tone has the colour of the text."""
+    return {"run": role_colour(mode, "test"), "stop": colors["breakpoint"], "debug": role_colour(mode, "source"),
+            "attention": role_colour(mode, "build"), "accent": colors["accent"]}
+
+
+def tone_css(mode: str, colors: Dict[str, str]) -> list:
+    """The rules that colour a button of the toolbar by its tone (the class ``tone-<name>``). A symbolic icon is painted in the
+    ``color`` of its button, so this is all it takes; the text and the hover of a flat button keep the colours of the chrome."""
+    return [f".ogmkdev-frame .ogmkdev-toolbar button.tone-{name} {{ color: {colour}; }}"
+            for name, colour in tone_colours(mode, colors).items()]
+
+
 def frame_css(mode: str, scheme: str) -> str:
     colors = palettes.palette(mode, scheme)
     return palettes.css(colors) + "\n" + "\n".join([
         f".ogmkdev-frame .ogmkdev-statusbar {{ background-color: {colors['chrome']}; "
-        f"color: {colors['chrome_text']}; padding: 3px 8px; }}",
-        f".ogmkdev-frame .ogmkdev-toolbar {{ background-color: {colors['chrome']}; padding: 2px 4px; }}",
+        f"color: {colors['chrome_text']}; padding: 3px 8px; border-top: 1px solid {colors['chrome_border']}; }}",
+        f".ogmkdev-frame .ogmkdev-toolbar {{ background-color: {colors['chrome']}; padding: 2px 4px; "
+        f"border-bottom: 1px solid {colors['chrome_border']}; }}",
+        *tone_css(mode, colors),
         f".ogmkdev-frame .ogmkdev-statusbar label {{ color: {colors['chrome_text']}; }}",
         # the strip a tab is dropped on while it is dragged (a side that is empty or closed), and under the pointer
         f".ogmkdev-dropzone {{ background-color: alpha({colors['accent']}, 0.16); "

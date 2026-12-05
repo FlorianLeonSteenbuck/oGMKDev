@@ -1,13 +1,12 @@
 """The menu bar and the toolbar of the frame: every entry names a Frame method or a Howl command, the action names are
-unique, the menus offer the items of the former GTK 3 window, the Tools menu groups its entries in submenus, and every
-toolbar icon exists in the icon theme of the frame.
+unique, the menus offer the items of the former GTK 3 window, and the Tools menu groups its entries in submenus. (The icons of
+the toolbar are tested in test_ui_frame_icons.py.)
 
 The frame builds its menu bar and its context menu from the menu kit (``manage.menus`` and ``manage.contexts``), whose first
 content is the tables of ``ogmkdev.frame.menus``: an entry that a part of the program adds to the kit is a menu entry once
 ``rebuild_menus`` has run, and the entries of the context menu are asked for when it opens.
 
-The menu table needs no GTK. The target tests need PyGObject with GTK 4; the kit tests and the icon test need a display and
-libhowl.so.
+The menu table needs no GTK. The target tests need PyGObject with GTK 4; the kit tests need a display and libhowl.so.
 """
 
 import unittest
@@ -19,9 +18,8 @@ from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase, pump_
 try:
     import gi
 
-    gi.require_version("Gdk", "4.0")
     gi.require_version("Gtk", "4.0")
-    from gi.repository import Gdk, Gio, Gtk  # noqa: E402
+    from gi.repository import Gio  # noqa: E402
 
     from ogmkdev.frame.window import TOOLBAR, Frame  # noqa: E402
 
@@ -66,8 +64,7 @@ class MenuTableTests(unittest.TestCase):
 class MenuTargetTests(unittest.TestCase):
     def test_every_menu_and_toolbar_entry_names_a_frame_method_or_a_howl_command(self):
         targets = [(path[0], label, target) for path, (label, _name, _accelerator, target) in all_actions()]
-        targets += [("toolbar", tooltip, target) for item in TOOLBAR if item not in (None, "spacer")
-                    for _icon, tooltip, target in [item]]
+        targets += [("toolbar", item.tooltip, item.target) for item in TOOLBAR if item not in (None, "spacer")]
         for title, label, target in targets:
             if target.startswith("howl:"):
                 continue
@@ -272,18 +269,6 @@ class KitMenuTests(FrameTestCase):
         self.assertTrue(pump_until(lambda: (frame.editors.status() or {}).get("path") == path, timeout=10))
         place = frame._place_at(12.0, 34.0)
         self.assertEqual((path, 12.0, 34.0), (place.path, place.x, place.y))
-
-
-@unittest.skipUnless(GTK_AVAILABLE, SKIP_REASON)
-class ToolbarIconTests(FrameTestCase):
-    def test_every_toolbar_icon_resolves_in_the_icon_theme_of_the_frame(self):
-        self.frame()  # the frame sets its icon theme
-        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
-        # GTK draws the symbolic variant of a name the theme has only in that form (as Adwaita does)
-        missing = [icon for item in TOOLBAR if item not in (None, "spacer")
-                   for icon, _tooltip, _target in [item]
-                   if not (theme.has_icon(icon) or theme.has_icon(icon + "-symbolic"))]
-        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":
