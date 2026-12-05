@@ -39,3 +39,69 @@ describe 'syntax spans', ->
 
   it 'gives nothing when there are no spans yet', ->
     assert.same {}, syntax_spans.triples_for {}, 1, 13
+
+  describe 'edited', ->
+    -- "let x = 'ab';" again: "let" is bytes 1 to 3 (stop 4), the string is bytes 9 to 12 (stop 13)
+    summary = (spans) -> ["#{span.start}-#{span.stop}:#{span.style}" for span in *spans]
+
+    it 'moves the spans after an insert', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 5, 2, 0
+      assert.same {'1-4:keyword', '11-15:string'}, summary spans
+
+    it 'leaves the spans before an insert where they are', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 14, 3, 0
+      assert.same {'1-4:keyword', '9-13:string'}, summary spans
+
+    it 'grows a span that the insert is inside of', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 11, 2, 0
+      assert.same {'1-4:keyword', '9-15:string'}, summary spans
+
+    it 'lets text put in at the end of a span continue it', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 4, 1, 0
+      assert.same {'1-5:keyword', '10-14:string'}, summary spans
+
+    it 'does not colour text put in at the start of a span', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 9, 1, 0
+      assert.same {'1-4:keyword', '10-14:string'}, summary spans
+
+    it 'moves the spans after a delete back', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 5, 0, 2
+      assert.same {'1-4:keyword', '7-11:string'}, summary spans
+
+    it 'shrinks a span that the delete is inside of', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 10, 0, 2
+      assert.same {'1-4:keyword', '9-11:string'}, summary spans
+
+    it 'cuts a span that the delete reaches into', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 2, 0, 4
+      assert.same {'1-2:keyword', '5-9:string'}, summary spans
+
+    it 'drops a span that is deleted completely', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 9, 0, 4
+      assert.same {'1-4:keyword'}, summary spans
+
+    it 'does what a replace does: first the delete, then the insert', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 9, 0, 4
+      syntax_spans.edited spans, 9, 3, 0
+      assert.same {'1-4:keyword'}, summary spans
+
+    it 'changes nothing without an edit or without spans', ->
+      assert.same {}, syntax_spans.edited {}, 3, 2, 0
+      spans = spans_for_text!
+      syntax_spans.edited spans, 3, 0, 0
+      assert.same {'1-4:keyword', '9-13:string'}, summary spans
+
+    it 'keeps the styling of a chunk right after an edit', ->
+      spans = spans_for_text!
+      syntax_spans.edited spans, 1, 2, 0 -- "  let x = 'ab';"
+      assert.same {3, 'keyword', 6, 11, 'string', 15}, syntax_spans.triples_for spans, 1, 15

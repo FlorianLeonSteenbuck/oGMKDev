@@ -284,6 +284,38 @@ int howl_style_at(const char *file, int offset, char *out, int size)
   return 0;
 }
 
+/* Calls the function `name` of the Lua table HOWL_EMBED_API (application.moon) with one string argument and copies the string
+   it returns into out ("" when it returns none). The frame reaches editor features this way without a C entry for each of
+   them. Returns 1 when the call cannot be made. */
+int howl_call(const char *name, const char *arg, char *out, int size)
+{
+  out[0] = 0;
+  if (embedded == NULL)
+    return 1;
+
+  lua_getglobal(embedded, "HOWL_EMBED_API");
+  if (!lua_istable(embedded, -1)) {
+    lua_pop(embedded, 1);
+    return 1;
+  }
+  lua_getfield(embedded, -1, name);
+  if (!lua_isfunction(embedded, -1)) {
+    lua_pop(embedded, 2);
+    return 1;
+  }
+  lua_pushstring(embedded, arg ? arg : "");
+  if (lua_pcall(embedded, 1, 1, 0)) {
+    g_critical("Howl call %s failed: %s", name, lua_tostring(embedded, -1));
+    lua_pop(embedded, 2);
+    return 1;
+  }
+  const char *result = lua_tostring(embedded, -1);
+  if (result)
+    snprintf(out, size, "%s", result);
+  lua_pop(embedded, 2);
+  return 0;
+}
+
 /* Copies the breakpoints of the Howl editors, one "path<TAB>line" per line (see HOWL_EMBED_BREAKPOINTS in
    application.moon). */
 int howl_breakpoints(char *out, int size)

@@ -944,6 +944,84 @@ describe 'Buffer', ->
       b\insert 1, 'x'
       assert.is_false b.can_undo
 
+  describe 'restyle()', ->
+    local b
+
+    local viewer -- the listeners of a buffer are kept weakly: the view holds its own
+
+    before_each ->
+      b = Buffer ''
+      b.mode = {}
+      b.text = '123\n56\n89\nabc\n'
+      viewer = last_viewable_line: -> 2
+      b\add_listener viewer
+
+    it 'styles the lines in view again at once, with what the lexer gives now', ->
+      b.lexer = (text) -> { 1, 'keyword', #text + 1 }
+      b.lexer = (text) -> { 1, 'string', #text + 1 }
+      b\restyle!
+      assert.equal 'string', b.styling\at 1
+      assert.equal 'string', b.styling\at 5
+
+    it 'does not wait for the next scroll to style the lines in view', ->
+      b.lexer = -> { 1, 'keyword', 3 }
+      b.lexer = -> { 1, 'comment', 3 }
+      b.styling\invalidate_from 1 -- nothing is styled
+      assert.is_nil b.styling\at 1
+      b\restyle!
+      assert.equal 'comment', b.styling\at 1
+
+    it 'styles the lines in view also when their number is not whole', ->
+      -- a view that is 2.5 lines high shows three lines: it names its last line by a number, not by a height
+      viewer.last_viewable_line = -> 3
+      b.lexer = (text) -> { 1, 'keyword', #text + 1 }
+      b\restyle!
+      assert.equal 'keyword', b.styling\at 1
+      assert.equal 'keyword', b.styling\at 9
+
+    it 'leaves the lines further down for when they come into view', ->
+      b.text = '1\n' .. ('2\n')\rep 100
+      b.lexer = -> { 1, 'keyword', 2 }
+      b\restyle!
+      assert.is_true b.styling.last_pos_styled < b.size
+
+    it 'is a no-op without a lexer', ->
+      b\restyle!
+      assert.is_nil b.styling\at 1
+
+  describe 'the edit hook', ->
+    local b, edits
+
+    before_each ->
+      b = Buffer 'hello world'
+      edits = {}
+      b.edit_hook = (kind, offset, count) -> edits[#edits + 1] = {kind, offset, count}
+
+    it 'is told about an insert before the lexer runs again', ->
+      b.mode = {}
+      b.lexer = ->
+        assert.equal 1, #edits
+        {}
+      b\insert 6, ' there'
+      assert.same {{'inserted', 6, 6}}, edits
+
+    it 'is told about a delete', ->
+      b\delete 1, 6
+      assert.same {{'deleted', 1, 6}}, edits
+
+    it 'is told about a replace as a delete and an insert', ->
+      b\replace 1, 5, 'bye'
+      assert.same {{'deleted', 1, 5}, {'inserted', 1, 3}}, edits
+
+    it 'is told when the whole text is replaced', ->
+      b.text = 'new'
+      assert.same {{'replaced', 1, 3}}, edits
+
+    it 'is not needed', ->
+      b.edit_hook = nil
+      b\insert 1, 'x'
+      assert.equal 'xhello world', b.text
+
   describe 'refresh_styling_at(line_nr, to_line [, opts])', ->
     local b, mode
 

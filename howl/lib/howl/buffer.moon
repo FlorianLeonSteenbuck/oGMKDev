@@ -48,6 +48,17 @@ class Buffer extends PropertyObject
       on_deleted: self\_on_text_deleted
       on_changed: self\_on_text_changed
 
+    -- the syntax spans of the frame move with the text, so that the colours stay where they were until the frame
+    -- sends the spans of the changed text
+    @_buffer.edit_hook = (kind, offset, count) ->
+      return unless @_syntax_spans
+      if kind == 'inserted'
+        syntax_spans.edited @_syntax_spans, offset, count, 0
+      elseif kind == 'deleted'
+        syntax_spans.edited @_syntax_spans, offset, 0, count
+      else
+        @_syntax_spans = nil -- the whole text is new: the spans are those of the old text
+
   @property file:
     get: => @_file
     set: (file) =>
@@ -104,9 +115,10 @@ class Buffer extends PropertyObject
     get: => @_syntax_spans
     set: (spans) => @_syntax_spans = spans
 
-  -- the text is styled again from the start; the views draw the new colours as they show the text
+  -- the text is styled again from the start; the lines in view get their colours at once, the others as they come
+  -- into view
   restyle: =>
-    @_buffer.styling\invalidate_from 1
+    @_buffer\restyle!
 
   _apply_lexer: =>
     -- not named mode: that would assign the howl.mode module imported at the top of this file

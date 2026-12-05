@@ -126,10 +126,17 @@ MULTI_MOVES = {
 KEEPS_CARETS = {
   ctrl_c: true
   ctrl_insert: true
+  ctrl_x: true
+  shift_delete: true
+  ctrl_v: true
+  shift_insert: true
   ctrl_alt_up: true
   ctrl_alt_down: true
   ctrl_alt_j: true
   ctrl_shift_alt_j: true
+  shift_alt_up: true
+  shift_alt_down: true
+  shift_alt_i: true
 }
 
 class Editor extends PropertyObject
@@ -446,6 +453,7 @@ class Editor extends PropertyObject
   paste: (opts = {})=>
     clip = opts.clip or clipboard.current
     return unless clip
+    return @_paste_carets(clip) if @view\has_extra_carets!
 
     @active_chunk\delete! unless @selection.empty
 
@@ -574,6 +582,7 @@ class Editor extends PropertyObject
       @selection\set anchor, cursor
 
   cut: =>
+    return @_cut_carets! if @view\has_extra_carets!
     if @selection.empty
       clipboard.push text: @current_line.text, whole_lines: true
       @buffer.lines[@cursor.line] = nil
@@ -581,10 +590,86 @@ class Editor extends PropertyObject
       @selection\cut!
 
   copy: =>
+    return @_copy_carets! if @view\has_extra_carets!
     if @selection.empty
       clipboard.push text: @current_line.text, whole_lines: true
     else
       @selection\copy!
+
+  -- Several carets copy the text of each selection (the lines of the plain carets when nothing is selected). The
+  -- clip keeps the parts: pasting into as many carets gives each caret its own part
+  _caret_parts: =>
+    buffer = @view.buffer
+    parts = {}
+    for r in *@view\caret_ranges!
+      parts[#parts + 1] = buffer\sub(r.start, r.stop - 1) if r.stop > r.start
+    return parts, false if #parts > 0
+
+    seen = {}
+    for r in *@view\caret_ranges!
+      line = buffer\get_line_at_offset r.start
+      continue if seen[line.nr]
+      seen[line.nr] = true
+      parts[#parts + 1] = line.text
+    parts, true
+
+  _copy_carets: =>
+    parts, whole_lines = @_caret_parts!
+    return if #parts == 0
+    eol = @buffer.eol
+    text = table.concat parts, eol
+    text ..= eol if whole_lines and not text\ends_with eol
+    clipboard.push text: text, :parts, :whole_lines
+
+  _cut_carets: =>
+    parts, whole_lines = @_caret_parts!
+    return if #parts == 0
+    @_copy_carets!
+    if whole_lines
+      buffer = @view.buffer
+      lines = {}
+      for r in *@view\caret_ranges!
+        lines[buffer\get_line_at_offset(r.start).nr] = true
+      nrs = [nr for nr in pairs lines]
+      table.sort nrs, (a, b) -> a > b
+      first = buffer\get_line(nrs[#nrs]).start_offset
+      buffer\as_one_undo ->
+        @buffer.lines[nr] = nil for nr in *nrs
+      @view\clear_extra_carets!
+      @view.selection\clear!
+      @view.cursor.pos = math.min first, buffer.size + 1
+    else
+      @view\delete_selections!
+    @_unfold_for_edit!
+
+  -- paste into several carets: a clip of as many parts as there are carets goes part by part, any other
+  -- text goes whole into every caret; lines copied as whole lines are put at the start of each caret's line
+  _paste_carets: (clip) =>
+    parts = clip.parts
+    carets = @view\caret_ranges!
+    if clip.whole_lines
+      moved = {}
+      for r in *carets
+        line = @view.buffer\get_line_at_offset r.start
+        moved[#moved + 1] = {pos: line.start_offset, anchor: line.start_offset, primary: r.primary}
+      primary = nil
+      extras = {}
+      for m in *moved
+        if m.primary
+          primary = m
+        else
+          extras[#extras + 1] = {pos: m.pos, anchor: m.anchor}
+      @view\set_extra_carets extras
+      @view.selection\clear!
+      @view.cursor.pos = primary.pos
+      @view\insert_at_carets clip.text
+    else
+      n = 0
+      text_for = ->
+        n += 1
+        if parts and #parts == #carets then parts[n] else clip.text
+      @view\insert_at_carets text_for
+    @_unfold_for_edit!
 
   cycle_case: =>
     _capitalize = (word) ->
@@ -932,14 +1017,16 @@ class Editor extends PropertyObject
   -- a cursor or selection hidden in a fold makes the fold open again when text is written there;
   -- the cursor stays where it is while the fold is closed, and the other folds stay closed
   _unfold_for_edit: =>
-    positions = {@cursor.pos}
-    positions[#positions + 1] = @selection.anchor unless @selection.empty
-    for c in *@view\extra_carets!
+    view = @view
+    positions = {view.cursor.pos}
+    positions[#positions + 1] = view.selection.anchor unless view.selection.is_empty
+    for c in *view\extra_carets!
       positions[#positions + 1] = c.pos
       positions[#positions + 1] = c.anchor
     changed = false
     for pos in *positions
-      changed = @_open_folds_at(pos) or changed
+      -- the positions are bytes of the view's buffer, the folds are found by characters
+      changed = @_open_folds_at(view.buffer\char_offset pos) or changed
     @_refresh_folds! if changed
 
   -- opens the folds that hide the position, without refreshing the display; true if any opened
@@ -990,10 +1077,11 @@ class Editor extends PropertyObject
 
   _on_button_press: (view, event) =>
     @remove_popup!
-    if event.button == 1 and event.alt and event.nr_presses == 1
-      -- Alt+click puts a caret where the mouse is, or takes away the extra caret there
-      pos = @view\position_from_coordinates event.x, event.y
-      @_toggle_extra_caret pos if pos
+    @_gesture = nil
+    gesture = @_multi_gesture event
+    if gesture
+      pos = @view\position_from_coordinates event.x, event.y, fuzzy: true
+      @_begin_gesture gesture, pos if pos
       return true
 
     @view\clear_extra_carets!
@@ -1037,8 +1125,17 @@ class Editor extends PropertyObject
 
   _on_button_release: (view, event) =>
     @drag_press_nr_presses = nil
+    if @_gesture
+      @_gesture = nil
+      return true
 
   _on_motion_event: (view, event) =>
+    if @_gesture
+      pos = @view\position_from_coordinates event.x, event.y, fuzzy: true
+      pos = 1 if not pos and event.y < 0
+      @_drag_gesture pos if pos
+      return true
+
     if @drag_press_nr_presses == 2 or @drag_press_nr_presses == 3
       pos = @_pos_from_coordinates(event.x, event.y)
       if pos
@@ -1052,12 +1149,93 @@ class Editor extends PropertyObject
           @selection\set sel_start, sel_end
           true
 
+  -- The mouse gestures that make several carets. The window manager of a desktop often keeps Alt for itself (to move
+  -- a window), so every gesture has a second way:
+  --   caret   Alt+click, or Ctrl+Shift+click: a caret where the mouse is (again to take it away); dragging
+  --           makes the caret a selection
+  --   column  Alt+Shift+drag, Ctrl+middle-drag, or a plain drag in column mode: a box of carets
+  _multi_gesture: (event) =>
+    return nil unless event.nr_presses == 1
+    if event.button == 1
+      return 'column' if event.alt and event.shift
+      return 'caret' if event.alt or (event.control and event.shift)
+      return 'column' if @column_mode and not (event.control or event.shift)
+    elseif event.button == 2 and event.control
+      return 'column'
+    nil
+
+  _begin_gesture: (gesture, pos) =>
+    if gesture == 'column'
+      @_gesture = {kind: 'column', anchor: pos}
+      @_select_column pos, pos
+      return
+
+    extras = [{pos: c.pos, anchor: c.anchor} for c in *@view\extra_carets!]
+    for i, c in ipairs extras
+      if c.pos == pos and c.anchor == pos
+        table.remove extras, i  -- a caret there is taken away
+        @view\set_extra_carets extras
+        return
+
+    for c in *@_all_carets!
+      return if c.pos == pos and c.anchor == pos
+
+    extras[#extras + 1] = {pos: pos, anchor: pos}
+    @view\set_extra_carets extras
+    @_gesture = {kind: 'caret', anchor: pos, index: #extras}
+
+  _drag_gesture: (pos) =>
+    gesture = @_gesture
+    if gesture.kind == 'column'
+      @_select_column gesture.anchor, pos
+    else
+      extras = [{pos: c.pos, anchor: c.anchor} for c in *@view\extra_carets!]
+      return unless extras[gesture.index]
+      extras[gesture.index] = {:pos, anchor: gesture.anchor}
+      @view\set_extra_carets extras
+
+  -- a box of carets between two positions: on each line from the column of the first to the column of the second
+  -- (a line that is shorter is cut at its end); the line of the second position holds the cursor
+  _select_column: (anchor, pos) =>
+    buffer = @view.buffer
+    line_a, line_b = buffer\get_line_at_offset(anchor), buffer\get_line_at_offset(pos)
+    return unless line_a and line_b
+    column = (line, p) -> buffer\char_offset(p) - buffer\char_offset(line.start_offset)
+    col_a, col_b = column(line_a, anchor), column(line_b, pos)
+    left, right = min(col_a, col_b), max(col_a, col_b)
+
+    extras, primary = {}, nil
+    for nr = min(line_a.nr, line_b.nr), max(line_a.nr, line_b.nr)
+      line = buffer\get_line nr
+      first = buffer\char_offset line.start_offset
+      length = line.text.ulen
+      low = buffer\byte_offset first + min(left, length)
+      high = buffer\byte_offset first + min(right, length)
+      caret = if col_b >= col_a then {pos: high, anchor: low} else {pos: low, anchor: high}
+      if nr == line_b.nr
+        primary = caret
+      else
+        extras[#extras + 1] = caret
+
+    @view\set_extra_carets extras
+    @view.cursor.pos = primary.pos
+    if primary.pos != primary.anchor
+      @view.selection\set primary.anchor, primary.pos
+    else
+      @view.selection\clear!
+
+  -- Column mode: a plain drag of the mouse makes a box of carets (for a desktop that keeps the modifier keys)
+  toggle_column_mode: =>
+    @column_mode = not @column_mode
+    log.info(@column_mode and 'Column mode on: drag with the mouse to select a box' or 'Column mode off')
+
   -- Several carets: the cursor (the primary caret, listed last) and the extra carets of the view. A
   -- caret is a {pos, anchor} pair of byte positions, equal for a plain caret.
   _all_carets: =>
     carets = [{pos: c.pos, anchor: c.anchor} for c in *@view\extra_carets!]
     selection = @view.selection
-    carets[#carets + 1] = {pos: @cursor.pos, anchor: (selection.is_empty and @cursor.pos) or selection.anchor, primary: true}
+    pos = @view.cursor.pos
+    carets[#carets + 1] = {:pos, anchor: (selection.is_empty and pos) or selection.anchor, primary: true}
     carets
 
   -- the move applies to every caret; a plain move from a selection collapses it to its start or end
@@ -1069,9 +1247,9 @@ class Editor extends PropertyObject
         pos = if collapse == 'start' then min(c.pos, c.anchor) else max(c.pos, c.anchor)
         moved[#moved + 1] = {pos: pos, anchor: pos, primary: c.primary}
       else
-        @cursor.pos = c.pos
+        @view.cursor.pos = c.pos
         move_fn @
-        pos = @cursor.pos
+        pos = @view.cursor.pos
         moved[#moved + 1] = {pos: pos, anchor: (extend and c.anchor) or pos, primary: c.primary}
 
     primary = nil
@@ -1087,7 +1265,7 @@ class Editor extends PropertyObject
       extras[#extras + 1] = {pos: m.pos, anchor: m.anchor} unless duplicate
 
     @view\set_extra_carets extras
-    @cursor.pos = primary.pos
+    @view.cursor.pos = primary.pos
     if primary.anchor != primary.pos
       @view.selection\set primary.anchor, primary.pos
     else
@@ -1169,13 +1347,47 @@ class Editor extends PropertyObject
 
     target = buffer\get_line nr
     column = buffer\char_offset(base.pos) - buffer\char_offset(line.start_offset)
-    pos = min(buffer\byte_offset(buffer\char_offset(target.start_offset) + column), target.end_offset)
+    pos = min(buffer\byte_offset(buffer\char_offset(target.start_offset) + column), target.start_offset + target.size)
     for c in *carets
       return if c.pos == pos and c.anchor == pos
 
     extras = [{pos: c.pos, anchor: c.anchor} for c in *@view\extra_carets!]
     extras[#extras + 1] = {pos: pos, anchor: pos}
     @view\set_extra_carets extras
+
+  -- Alt+Shift+I: a caret at the end of each line of the selections (the selections go); a selection that ends at the
+  -- start of a line does not reach that line
+  split_selection_into_lines: =>
+    buffer = @view.buffer
+    result, changed = {}, false
+    for c in *@_all_carets!
+      first, last = min(c.pos, c.anchor), max(c.pos, c.anchor)
+      line_a, line_b = buffer\get_line_at_offset(first), buffer\get_line_at_offset(last)
+      if last > first and line_b.nr > line_a.nr
+        changed = true
+        at_start = last == line_b.start_offset
+        last_nr = at_start and line_b.nr - 1 or line_b.nr
+        for nr = line_a.nr, last_nr
+          line = buffer\get_line nr
+          pos = line.start_offset + line.size
+          pos = last if nr == last_nr and not at_start
+          result[#result + 1] = {:pos, anchor: pos, primary: c.primary and nr == last_nr}
+      else
+        result[#result + 1] = {pos: c.pos, anchor: c.anchor, primary: c.primary}
+
+    return unless changed
+    extras, primary = {}, nil
+    for r in *result
+      if r.primary
+        primary = r
+      else
+        extras[#extras + 1] = {pos: r.pos, anchor: r.anchor}
+    @view\set_extra_carets extras
+    @view.cursor.pos = primary.pos
+    if primary.anchor != primary.pos
+      @view.selection\set primary.anchor, primary.pos
+    else
+      @view.selection\clear!
 
   -- whether the position is shown, not in a folded away line
   _visible_at: (pos) =>
@@ -1191,7 +1403,7 @@ class Editor extends PropertyObject
     if primary.pos == primary.anchor
       start, stop = Carets.word_range text, primary.pos
       if start
-        @cursor.pos = stop
+        @view.cursor.pos = stop
         @view.selection\set start, stop
       return
 
@@ -1218,7 +1430,7 @@ class Editor extends PropertyObject
     extras = [{pos: c.pos, anchor: c.anchor} for c in *@view\extra_carets!]
     extras[#extras + 1] = {pos: primary.pos, anchor: primary.anchor}
     @view\set_extra_carets extras
-    @cursor.pos = pick.stop
+    @view.cursor.pos = pick.stop
     @view.selection\set pick.start, pick.stop
 
   -- Ctrl+Alt+Shift+J: every occurrence of the selection (or of the word at the cursor) is selected, the
@@ -1244,7 +1456,7 @@ class Editor extends PropertyObject
     for m in *matches
       extras[#extras + 1] = {pos: m.stop, anchor: m.start} unless m == main
     @view\set_extra_carets extras
-    @cursor.pos = main.stop
+    @view.cursor.pos = main.stop
     @view.selection\set main.start, main.stop
 
   _on_pos_changed: =>
@@ -1600,6 +1812,8 @@ for cmd_spec in *{
   { 'select-all-occurrences', 'Select all occurrences of the selection, or of the word at the cursor', 'select_all_occurrences' }
   { 'add-caret-above', 'Add a caret above the topmost caret', 'add_caret_above' }
   { 'add-caret-below', 'Add a caret below the bottommost caret', 'add_caret_below' }
+  { 'split-selection-into-lines', 'Put a caret at the end of each selected line', 'split_selection_into_lines' }
+  { 'toggle-column-mode', 'Column mode: a drag of the mouse selects a box', 'toggle_column_mode' }
 }
   args = { select 4, table.unpack cmd_spec }
   command.register

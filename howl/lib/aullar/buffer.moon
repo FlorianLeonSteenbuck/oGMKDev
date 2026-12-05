@@ -165,6 +165,7 @@ Buffer = {
         @offsets = Offsets!
         @_length = @offsets\char_offset(@text_buffer, @text_buffer.size)
         @multibyte = @text_buffer.size != @_length
+        @_text_edited 'replaced', 1, size
 
         @as_one_undo ->
           if old_text
@@ -207,6 +208,7 @@ Buffer = {
     @markers\expand offset, size
     @styling\insert offset, size, no_notify: true
     @multibyte = @text_buffer.size != @_length
+    @_text_edited 'inserted', offset, size
 
     @_on_modification 'inserted', offset, {
       text: text,
@@ -231,6 +233,7 @@ Buffer = {
     @markers\shrink offset, count
     @styling\delete offset, count, no_notify: true
     @multibyte = @text_buffer.size != @_length
+    @_text_edited 'deleted', offset, count
 
     @_on_modification 'deleted', offset, {
       :text,
@@ -419,6 +422,13 @@ Buffer = {
         end_offset -= tb.gap_size
 
     nil
+
+  -- the styling is made again from the start: the lines in view at once, so that they never show without colours, and
+  -- the lines further down as they come into view. For a lexer that colours the same text differently than before.
+  restyle: =>
+    @styling\invalidate_from 1
+    last_viewable_line = @_get_last_viewable_line!
+    @ensure_styled_to line: last_viewable_line if last_viewable_line > 0
 
   refresh_styling_at: (line_nr, to_line, opts = {}) =>
     lexer = @lexer
@@ -610,6 +620,13 @@ Buffer = {
 
           @_last_scanned_line = line.nr - 1
           break
+
+  -- the owner of the buffer can follow an edit before the lexer runs again: edit_hook(kind, offset, count) with kind
+  -- 'inserted' or 'deleted', the offset (from 1) and the number of bytes, or 'replaced' when the whole text was set
+  -- (howl.Buffer moves its syntax spans with the edits and drops them when the text is replaced)
+  _text_edited: (kind, offset, count) =>
+    hook = @edit_hook
+    hook kind, offset, count if hook
 
   _get_last_viewable_line: =>
     last_viewable_line = 0

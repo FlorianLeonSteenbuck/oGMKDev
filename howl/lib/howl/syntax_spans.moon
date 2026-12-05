@@ -37,4 +37,36 @@ triples_for = (spans, chunk_start, length) ->
     index += 1
   triples
 
-{:parse_rows, :triples_for}
+-- the spans after an edit of the text: `deleted` bytes taken out at offset, then `inserted` bytes put in there. The spans
+-- after the edit move with the text, a span the edit is inside of grows or shrinks, a span that was deleted is gone, and
+-- text put in at the end of a span continues it: a word that is typed keeps its colour until the frame sends the colours
+-- of the new text. The spans are changed in place.
+edited = (spans, offset, inserted, deleted) ->
+  return spans if #spans == 0 or (inserted == 0 and deleted == 0)
+
+  removed_to = offset + deleted
+  -- where a byte position goes when the deleted bytes are gone
+  moved = (position) ->
+    return position if position <= offset
+    return position - deleted if position >= removed_to
+    offset
+
+  kept = 0
+  for span in *spans
+    first, stop = moved(span.start), moved(span.stop)
+    if stop > first
+      if inserted > 0 and stop >= offset
+        if first >= offset
+          first += inserted
+          stop += inserted
+        else
+          stop += inserted
+      span.start, span.stop = first, stop
+      kept += 1
+      spans[kept] = span
+
+  for index = #spans, kept + 1, -1
+    spans[index] = nil
+  spans
+
+{:parse_rows, :triples_for, :edited}

@@ -25,7 +25,7 @@ config = require 'aullar.config'
 
 {:define_class} = require 'aullar.util'
 {:construct_key_event} = require 'ljglibs.util'
-{:max, :min, :floor} = math
+{:max, :min, :floor, :ceil} = math
 
 jit.off true, true
 
@@ -152,7 +152,8 @@ View = {
       last_viewable_line: (_, b) ->
         last = @last_visible_line
         if @height
-          last = max last, @height / @default_line_height
+          -- a whole number: it is the number of a line, and a part of a line at the bottom is a line in view
+          last = max last, ceil(@height / @default_line_height)
 
         last
     }
@@ -409,6 +410,15 @@ View = {
     edits, carets = Carets.deletion @_caret_ranges!, backward, before, after
     @_apply_edits edits, opts
     @_set_carets carets
+
+  -- only the selections lose their text (a cut), the plain carets stay where they are
+  delete_selections: (opts = {}) =>
+    edits, carets = Carets.deletion @_caret_ranges!, true, (-> nil), (-> nil)
+    @_apply_edits edits, opts
+    @_set_carets carets
+
+  -- the carets as ranges {start, stop, primary} in document order, equal ones merged
+  caret_ranges: => Carets.merged @_caret_ranges!
 
   -- the blanks at the start of the line that holds pos
   indent_at: (pos) =>

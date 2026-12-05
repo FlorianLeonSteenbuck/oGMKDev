@@ -43,6 +43,24 @@ describe 'View', ->
       it 'is the last visible line', ->
         assert.equals nr_lines_in_screen, view.last_visible_line
 
+  describe 'the last viewable line it tells its buffer', ->
+    it 'is a whole line number, also when the height is not a multiple of the line height', ->
+      buffer.text = string.rep '123456789\n', 200
+      view.first_visible_line = 1
+      -- the buffer styles the lines up to that line, and a line is found by a whole number
+      last = buffer\_get_last_viewable_line!
+      assert.equals math.floor(last), last
+      assert.is_true last >= view.last_visible_line
+
+    it 'styles the lines in view when the styling is made again', ->
+      buffer.text = string.rep 'abc\n', 200
+      buffer.lexer = (text) -> { 1, 'keyword', #text + 1 }
+      buffer.styling\invalidate_from 1
+      buffer\restyle!
+      assert.equals 'keyword', buffer.styling\at 1
+      -- the last line that has text (the line after the final newline is empty)
+      assert.equals 'keyword', buffer.styling\at buffer\get_line(200).start_offset
+
   describe '.gutter_width', ->
     it 'is 0 when line numbers are not shown', ->
       view.config.view_show_line_numbers = false
