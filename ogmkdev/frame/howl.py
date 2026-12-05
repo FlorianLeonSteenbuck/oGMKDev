@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import ctypes
 import os
-from typing import List, Optional, Tuple
+from dataclasses import dataclass
+from typing import FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
+from ..kit.interact import Place, Pointer
 from ..templates import unescape
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -21,6 +23,43 @@ _pythonapi.PyCapsule_GetPointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
 def raw_pointer(gobject) -> int:
     """The C address of a PyGObject object (the __gpointer__ capsule)."""
     return _pythonapi.PyCapsule_GetPointer(gobject.__gpointer__, None)
+
+
+@dataclass(frozen=True)
+class PointerEvent:
+    """Something the mouse did in a Howl editor, as the editors tell it: ``hover`` (it came to another character), ``leave``
+    (it is off the text or out of the editor: the ``place`` only has the path) or ``click`` (a gesture that the things under the
+    mouse take, or Ctrl+click on a word). ``x`` and ``y`` of the place are the coordinates in the editor's view."""
+
+    kind: str
+    place: Place
+    modifiers: FrozenSet[str] = frozenset()
+    button: int = 0
+    presses: int = 0
+
+    @property
+    def pointer(self) -> Pointer:
+        """The gesture of a click, for the things at its place."""
+        return Pointer(self.place, self.modifiers, self.button or 1, self.presses or 1)
+
+
+def pointer_event(row: str) -> Optional[PointerEvent]:
+    """One row of ``Editors.take_pointer``: kind, path, line, column, the first column and the column after the last of the word,
+    x, y, button, presses, the modifiers (separated by commas), the word and the text of the line, tab separated; a ``leave`` has
+    the kind and the path only. None for a row that is none of these."""
+    fields = row.split("\t")
+    if fields[0] == "leave":
+        return PointerEvent("leave", Place(path=fields[1] if len(fields) > 1 else ""))
+    if fields[0] not in ("hover", "click") or len(fields) < 13:
+        return None
+    numbers = fields[2:10]
+    if not all(number.lstrip("-").isdigit() for number in numbers):
+        return None
+    line, column, first, last, x, y, button, presses = (int(number) for number in numbers)
+    place = Place(path=fields[1], line=line, column=column, x=x, y=y, word=fields[11], word_start=first, word_end=last,
+                  text=fields[12])
+    modifiers = frozenset(name for name in fields[10].split(",") if name)
+    return PointerEvent(fields[0], place, modifiers, button, presses)
 
 
 class Editors:
@@ -45,8 +84,6 @@ class Editors:
         self._lib.howl_insert.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p]
         self._lib.howl_inspect.restype = ctypes.c_int
         self._lib.howl_inspect.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
-        self._lib.howl_take_click.restype = ctypes.c_int
-        self._lib.howl_take_click.argtypes = [ctypes.c_char_p, ctypes.c_int]
         self._lib.howl_edge.restype = ctypes.c_int
         self._lib.howl_edge.argtypes = [ctypes.c_char_p, ctypes.c_int]
         self._lib.howl_templates.restype = ctypes.c_int
@@ -294,17 +331,54 @@ class Editors:
         """Gives the keyboard focus to the Howl editor shown in ``container``; Howl then follows that editor."""
         return self._lib.howl_focus(raw_pointer(container)) == 0
 
-    def take_click(self):
-        """The last Ctrl+click in a Howl editor, taken once: (word, column, line text), or None."""
-        buffer = ctypes.create_string_buffer(8192)
-        if self._lib.howl_take_click(buffer, len(buffer)) != 0:
+    def take_pointer(self, paths: Optional[Sequence[str]] = None) -> List[PointerEvent]:
+        """What the mouse did in the Howl editors since the last call, oldest first, each event once: where it rests now
+        (only the last place counts, so a fast mouse is no flood) and the clicks that the things under it take. Empty when
+        nothing happened or the library has no such call. With ``paths`` only the events of the editors of those files are
+        taken (a frame does not take what another window waits for); the others stay queued. Without them every event is
+        taken."""
+        if paths is not None and not paths:  # no file open: nothing of the mouse is this frame's
+            return []
+        answer = self.call("take_pointer", "\n".join(os.path.abspath(path) for path in paths or ()))
+        if not answer:
+            return []
+        events = (pointer_event(row) for row in answer.split("\n") if row)
+        return [event for event in events if event is not None]
+
+    def pointer_state(self, path: str) -> Optional[dict]:
+        """What the Howl editor that shows ``path`` has of the marks the frame gave it (``pointer_marks``): the ``cursor`` that
+        the mouse shows, the ``verbs`` of the gestures the things there take and the ``marks``, the stretches that are underlined as
+        (line, first column, column after the last). None when the editor has no marks. For tests of the frame."""
+        answer = self.call("pointer_state", os.path.abspath(path))
+        if not answer:
             return None
-        text = buffer.value.decode("utf-8", "replace")
-        word, _, rest = text.partition("\t")
-        column, _, line = rest.partition("\t")
-        if not word:
+        head, *rows = answer.split("\n")
+        cursor, _, verbs = head.partition("\t")
+        marks = []
+        for row in rows:
+            fields = row.split("\t")
+            if len(fields) == 3 and all(field.isdigit() for field in fields):
+                marks.append(tuple(int(field) for field in fields))
+        return {"cursor": cursor, "verbs": [verb for verb in verbs.split(",") if verb], "marks": marks}
+
+    def char_xy(self, path: str, line: int, column: int) -> Optional[Tuple[int, int]]:
+        """The middle of the character at a line and a column (1-based) of the editor that shows ``path``, in the coordinates of its
+        text area (the drawing area ``htextview``); None when there is no such character. For tests of the frame, which point the mouse at it."""
+        answer = self.call("char_xy", f"{os.path.abspath(path)}\t{line}\t{column}")
+        x, _, y = (answer or "").partition("\t")
+        if not (x.lstrip("-").isdigit() and y.lstrip("-").isdigit()):
             return None
-        return word, int(column) if column.isdigit() else 0, line
+        return int(x), int(y)
+
+    def pointer_marks(self, path: str, marks: Iterable[Tuple[int, int, int]], cursor: str = "",
+                      verbs: Iterable[str] = ()) -> bool:
+        """What the frame found under the mouse in the editor that shows ``path``: the stretches to underline as (line, first
+        column, column after the last), the name of the mouse cursor over them (``pointer``; none is the text cursor) and the
+        gestures the things there take (``ctrl_click``, ``middle_click`` ...): a click of those goes to the frame, the editor
+        leaves it. Marks that came for a place the mouse has left are ignored. Whether an editor took them."""
+        rows = [f"{os.path.abspath(path)}\t{cursor}\t{','.join(sorted(verbs))}"]
+        rows += [f"{line}\t{start}\t{stop}" for line, start, stop in marks]
+        return self.call("pointer_marks", "\n".join(rows)) == "1"
 
     def set_edge(self, path: str, column: int) -> bool:
         """The edge line at ``column`` in the editors that show ``path`` (0 for none)."""

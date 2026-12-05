@@ -142,5 +142,24 @@ class VeilFlairTests(unittest.TestCase):
                                         4.5, f"{mode}/{scheme}")
 
 
+class PointerLinkFlairTests(unittest.TestCase):
+    """What the mouse can follow is underlined with the link colour of the palette, in every mode and scheme."""
+
+    def test_the_underline_has_the_link_colour_of_the_palette(self):
+        from ogmkdev.frame.theme import howl_css
+        for mode in theme.MODES:
+            for scheme in theme.SCHEMES:
+                link = theme.palette(mode, scheme)["link"]
+                self.assertRegex(howl_css(mode, scheme),
+                                 rf"(?m)^flair\.pointer-link \{{ shape: underline; border-color: {link}; width: 1px; \}}$",
+                                 f"{mode}/{scheme}")
+
+    def test_the_link_colour_is_read_on_the_background(self):
+        for mode in theme.MODES:
+            for scheme in theme.SCHEMES:
+                colors = theme.palette(mode, scheme)
+                self.assertGreaterEqual(theme.contrast_ratio(colors["link"], colors["background"]), 3.0, f"{mode}/{scheme}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -122,7 +122,8 @@ grammar or language server. Every language here is implemented in this repositor
 | Key | Action |
 |---|---|
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+W | new / open / save / close tab |
-| Ctrl+F | search forward in the editor (Howl's search); Enter for the next match |
+| Ctrl+Shift+F | search in files: the field under the editors (Enter runs the search). The editors have no search or command bar of their own |
+| Ctrl+click, middle click | on what is underlined under the mouse: go to it, or open it beside (see "The mouse in the editors") |
 | Ctrl+Space | the code templates of the word before the cursor, with the whole text of the selected one (Up / Down choose, Tab, Enter or Ctrl+Space put it in); otherwise Howl's completion |
 | Tab / Shift+Tab, Escape | in a template that was put in: the next / previous place, and end the places where the cursor is |
 | Ctrl+Z / Ctrl+Shift+Z | undo / redo |
@@ -475,6 +476,26 @@ still called that when it is read back).
   opened from the project tree is shown as the picture, not in the editor. The page follows its file when it is
   saved. Links are shown but not followed, and Markdown tables are plain text. An SVG has no preview: it is text
   and stays in the editor.
+- **The mouse in the editors**: what the index (or the text of the file) leads somewhere is underlined while the mouse is on it,
+  and the mouse shows a hand: a name of a class, function, method or constant that the project defines, a file that
+  a PHP file builds from `__DIR__`, a reference in an HTML, XML, SVG or CSS file (`href`, `src`, `url(...)`,
+  `href="#id"`). The underline is a line in the colour of links, in the light and the
+  dark palette (`flair.pointer-link` in the theme). Ctrl+click goes to it (several definitions are listed in the
+  Search panel), a middle click opens it in the pane beside (the editor area is split to the right when it has one
+  pane), and the right-click menu of the editor brings the entries of the thing under the mouse (open it beside, find
+  usages, copy the path) above its own. A reference to a file that is not there is not underlined, and a click says so on the status line.
+  Ctrl+click on a word that leads nowhere says "no definition of ..." there.
+  What stays the editor's own, whatever is under the mouse: every Alt+click (an extra caret), Ctrl+Shift+click (an extra caret),
+  Alt+Shift (a column), Ctrl+middle (a column), and the plain click while the column mode is on. The things are types
+  with the methods `hover`, `dwell`, `click`, `ctrl_click`, `middle_click`, `double_click` and `context_menu`
+  (`ogmkdev/kit/interact.py`), found by providers on the surface of the application (`ogmkdev/frame/things.py`); the frame
+  only answers the mouse (`ogmkdev/frame/pointer.py`, `ogmkdev/frame/navigation.py`). Howl queues what the mouse does
+  (`take_pointer`) and the frame answers it with the stretches to underline (`pointer_marks`); each window takes the
+  events of its own files only, as the Howl library is one for the process.
+
+  ![A class name under the mouse is underlined in the colour of links](samples/shop/screenshots/hover-link.png)
+
+  ![The same in the dark mode](samples/shop/screenshots/hover-link-dark.png)
 - **Element menu** (Ctrl+right-click on an element in an XML, SVG or HTML file): the CSS selectors and the XPath
   expressions of the element (unique, explicit, implicit, full), its id, class and tag, and its location. A click
   copies the entry. `ogmkdev_markup_inspection = off` switches the element parts off; the outline of a script

@@ -12,7 +12,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from ogmkdev import __version__, buildinfo, filetemplates, index as index_module, markup, newclass, projects, scaffold  # noqa: E402
+from ogmkdev import __version__, buildinfo, filetemplates, index as index_module, newclass, projects, scaffold  # noqa: E402
 from ogmkdev.settings import (ATTACHED_KEY, SETTINGS_BY_KEY, SettingsStore, appearance_mode, folder_list,  # noqa: E402
                               folders_text, todo_style_rows)
 from ogmkdev.theme import MODES, SCHEMES  # noqa: E402
@@ -23,7 +23,6 @@ from ogmkdev.bridges import kdevelop as kdevelop_bridge  # noqa: E402
 from ogmkdev.bridges import kdevelop_sessions  # noqa: E402
 from ogmkdev import projects as projects_file  # noqa: E402
 from ogmkdev import jetbrains as jetbrains_import  # noqa: E402
-from ogmkdev import php_paths  # noqa: E402
 from ogmkdev.preview import kind_of as preview_kind  # noqa: E402
 from . import icons, theme  # noqa: E402
 from .editors import EditorArea  # noqa: E402
@@ -40,8 +39,8 @@ from .preview import PreviewMixin  # noqa: E402
 from .testview import TestsMixin  # noqa: E402
 from .services_tab import ServicesMixin  # noqa: E402
 from .dock import DEFAULT_EDITOR_HEIGHT, DEFAULT_LEFT_WIDTH, DockMixin  # noqa: E402
+from .navigation import NavigationMixin  # noqa: E402
 from .shell import GtkShell  # noqa: E402
-from ogmkdev.kit.interact import Place  # noqa: E402
 from ogmkdev.kit.menus import SEPARATOR, Item, Menu, Separator  # noqa: E402
 from ogmkdev.manage import Manage  # noqa: E402
 
@@ -106,7 +105,7 @@ def theme_folder() -> str:
 
 
 class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin, TabsMixin, PanelsMixin, TestsMixin,
-            ServicesMixin, DockMixin, Gtk.ApplicationWindow):
+            ServicesMixin, DockMixin, NavigationMixin, Gtk.ApplicationWindow):
     _edge_key: Optional[tuple] = None
     _loose_ref: Optional[Gtk.TreeRowReference] = None  # the tree entry 'Loose files', as a row reference
     def __init__(self, app: Gtk.Application, folder: str, files: Sequence[str] = (),
@@ -231,6 +230,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._apply_howl_theme()
         self.set_status(f"folder {self.folder}" + (f"; {self._startup_notice}" if self._startup_notice else ""))
         self._remember_project()
+        self._install_pointers()  # what the mouse touches in the editors: underlined, clicked, asked for the context menu
         self._poll_source = GLib.timeout_add(500, self._poll)
         self.connect("close-request", self._on_close_request)
 
@@ -465,13 +465,6 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
             if isinstance(entry, Item):
                 self._install_item_action(entry)
         return self._gio_menu(entries, self.get_application(), accelerate=False)
-
-    def _place_at(self, x: float, y: float) -> Place:
-        """The place under the pointer in the editor area: the file that has the focus and where on the screen. The line and the
-        column are not known to the frame from a pointer position, so a provider of the surface answers by the file and the
-        position on the screen."""
-        status = self.editors.status()
-        return Place(path=status["path"] if status else "", x=x, y=y)
 
     def _on_context_pressed(self, gesture, _n_press, x, y) -> None:
         if gesture.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
@@ -900,9 +893,6 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._update_progress()
         self._follow_structure(path)
         self._follow_preview()
-        click = self.editors.take_click()
-        if click:
-            self._follow_click(*click)
         return True
 
     def _on_close_request(self, _window) -> bool:
@@ -911,6 +901,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         if self._poll_source:
             GLib.source_remove(self._poll_source)
             self._poll_source = 0
+        self._stop_pointers()
         if getattr(self, "_resources_source", 0):
             GLib.source_remove(self._resources_source)
             self._resources_source = 0
@@ -944,33 +935,6 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
                 return
             self.editors.command("save")
             self.set_status(f"autosaved {os.path.basename(path)}")
-
-    def _follow_click(self, word: str, column: int, line: str) -> None:
-        """Ctrl+click: a file reference (href, src, url(...)) opens its file, and in a PHP file a path built from
-        __DIR__ opens the file next to it; anything else goes to the definition of the word."""
-        current = self.area.current_path()
-        if current and column and os.path.splitext(current)[1].lower() in index_module.PHP_EXTENSIONS:
-            target = php_paths.path_at(line, column, os.path.dirname(current))
-            if target is not None:
-                if os.path.isfile(target):
-                    self.open_file(target)
-                    self.set_status(f"opened {target}")
-                else:
-                    self.set_status(f"{target} is not a file")
-                return
-        value = markup.reference_at(line, column) if column and self._markup_enabled(current) else None
-        if value and not value.startswith("#") and "://" not in value and not value.startswith("mailto:"):
-            target = value.split("#", 1)[0].split("?", 1)[0]
-            current = self.area.current_path()
-            base = os.path.dirname(current) if current else self.folder
-            path = os.path.normpath(os.path.join(base, target))
-            if os.path.isfile(path):
-                self.open_file(path)
-                self.set_status(f"opened the reference {value}")
-            else:
-                self.set_status(f"the reference {value} is not a file next to this one")
-            return
-        self._go_to_word(word)
 
     def _follow_focus(self, path: Optional[str]) -> None:
         """The edge line and the display options (syntax colours, current line) of the editors of a file: the
@@ -1014,20 +978,6 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         """The settings were saved: the edge line and the display options of the focused file are applied again
         on the next poll."""
         self._edge_key = None
-
-    def _go_to_word(self, word: str) -> None:
-        """Ctrl+click in the Howl editor: the definition of the word. The ids of XML, SVG and HTML documents
-        are definitions only where the inspection applies (not in PHP files)."""
-        self._ensure_index()
-        here = self._markup_enabled(self.area.current_path())
-        symbols = [s for s in self.index.definitions(word) if s.kind not in ("id", "declaration") or here]
-        if not symbols:
-            self.set_status(f"no definition of {word} in the folder")
-            return
-        if len(symbols) == 1:
-            self.open_file(symbols[0].file, symbols[0].line, symbols[0].column or 1)
-        else:
-            self._show_symbols(f"definition(s) of {word}", symbols)
 
     # ---------------------------------------------------- menu actions
 

@@ -47,12 +47,14 @@ translate_mouse_event = (g_click, n_press, x, y) ->
     hyper: band(state, Gdk.HYPER_MASK) != 0
     meta: band(state, Gdk.META_MASK) != 0
     button: g_click\get_current_button!,
-    nr_presses: n_press,
+    nr_presses: tonumber n_press, -- the signal gives a cdata number: a plain number is what can be put in a table or a row
     x: tonumber x,
     y: tonumber y
   }
 
 text_cursor = Gdk.Cursor.new_from_name('text')
+-- the other mouse cursors that were asked for (see set_mouse_cursor), by their CSS names
+mouse_cursors = {text: text_cursor}
 
 View = {
   new: (buffer = Buffer(''), @opts = {}) =>
@@ -121,6 +123,7 @@ View = {
     @gesture_controller\connect_for @, 'pressed', self._on_button_press
     @gesture_controller\connect_for @, 'released', self._on_button_release
     @motion_controller\connect_for @, 'motion', self._on_motion_event
+    @motion_controller\connect_for @, 'leave', self._on_motion_leave
     @scroll_controller\connect_for @, 'scroll', self._on_scroll
 
     @horizontal_scrollbar = Gtk.Scrollbar Gtk.ORIENTATION_HORIZONTAL
@@ -534,6 +537,44 @@ View = {
         return line.start_offset + index
 
     nil
+
+  -- the character under the point (x, y), as a byte offset; nil when the point is not on a character: in the empty part of
+  -- a line, below the last line, in the gutter. position_from_coordinates gives the nearest place between characters
+  -- (where a cursor goes), this gives the character that the mouse is on (what hover and clicks ask)
+  character_at_coordinates: (x, y) =>
+    return nil unless @showing
+    return nil unless y >= 0 and x >= 0
+
+    cur_y = 0
+    for line_nr = @_first_visible_line, @last_visible_line + 1
+      d_line = @display_lines[line_nr]
+      return nil unless d_line
+      end_y = cur_y + d_line.height
+      if y >= cur_y and y <= end_y
+        line = @_buffer\get_line d_line.nr
+        return nil unless line and line.size > 0
+        pango_x = (x - @base_x) * Pango.SCALE
+        line_y = max(0, min(y - cur_y, d_line.text_height - 1)) * Pango.SCALE
+        inside, index = d_line.layout\xy_to_index pango_x, line_y
+        return nil unless inside
+        return nil if index >= line.size -- the end of the line is not a character
+        return line.start_offset + index
+
+      cur_y = end_y + 1
+
+    nil
+
+  -- the shape of the mouse over the text: a CSS cursor name (text, pointer, help ...); nothing or '' is the text cursor
+  set_mouse_cursor: (name) =>
+    name = 'text' if not name or name == ''
+    cursor = mouse_cursors[name]
+    unless cursor
+      cursor = Gdk.Cursor.new_from_name name
+      return unless cursor
+      mouse_cursors[name] = cursor
+
+    @mouse_cursor = name
+    @d_area.cursor = cursor
 
   coordinates_from_position: (pos) =>
     return nil unless @showing
@@ -1006,6 +1047,9 @@ View = {
     return true if notify @, 'on_button_release', event
     return if event.button != 1
     @_selection_active = false
+
+  _on_motion_leave: =>
+    notify @, 'on_motion_leave'
 
   _on_motion_event: (_, x, y) =>
     x, y = tonumber(x), tonumber(y)

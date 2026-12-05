@@ -138,20 +138,28 @@ def braces_problems(text: str, line_comments: bool = False) -> List[Problem]:
     return problems
 
 
-def reference_at(line: str, column: int) -> Optional[str]:
-    """The value of a reference (href, src, xlink:href, schemaLocation, url(...), @import) under a
-    1-based column of a line, or None. The value is returned as written."""
+def reference_span_at(line: str, column: int) -> Optional[Tuple[str, int, int]]:
+    """The reference (href, src, xlink:href, schemaLocation, url(...), @import) under a 1-based column of a line as
+    (value as written, first column, column after the last): the stretch of the value, which is what is underlined and clicked.
+    None when the column is on no reference."""
     index = column - 1
     if index < 0:
         return None
     for match in ATTRIBUTE_VALUE.finditer(line):
         if match.group(1) in REFERENCE_ATTRIBUTES and match.start(3) <= index <= match.end(3):
-            return match.group(3)
+            return match.group(3), match.start(3) + 1, match.end(3) + 1
     for pattern in (CSS_URL, CSS_IMPORT, CALL_DOCUMENT):
         for match in pattern.finditer(line):
             if match.start(2) <= index < match.end(2):
-                return match.group(2)
+                return match.group(2), match.start(2) + 1, match.end(2) + 1
     return None
+
+
+def reference_at(line: str, column: int) -> Optional[str]:
+    """The value of a reference (href, src, xlink:href, schemaLocation, url(...), @import) under a
+    1-based column of a line, or None. The value is returned as written."""
+    found = reference_span_at(line, column)
+    return found[0] if found else None
 
 
 # ----------------------------------------------------------------------- elements

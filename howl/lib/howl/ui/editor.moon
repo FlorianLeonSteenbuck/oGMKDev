@@ -87,6 +87,8 @@ signal.connect 'buffer-title-set', (args) ->
 
 signal.connect 'buffer-modified', (args) ->
   refresh_title args.buffer
+  for e in *editors!
+    e\clear_pointer_marks! if e.buffer == args.buffer
 
 signal.connect 'buffer-reloaded', (args) ->
   refresh_title args.buffer
@@ -107,6 +109,27 @@ signal.connect 'buffer-mode-set', (args) ->
   for e in *editors!
     if buffer == e.buffer
       e\_set_config_settings!
+
+-- The underline of what can be clicked under the mouse (see Editor.set_pointer_marks); a theme styles it as flair.pointer-link
+highlights.define_default 'pointer_link', {
+  type: highlights.UNDERLINE
+  foreground: '#4f8fe0'
+  line_width: 1
+}
+
+-- The name of a mouse gesture as the things in the frame know it: click, ctrl_click, ctrl_alt_click, middle_click, double_click ...
+-- (the modifiers in this order, then the kind)
+click_verb = (event) ->
+  held = ''
+  held ..= 'ctrl_' if event.control
+  held ..= 'alt_' if event.alt
+  held ..= 'shift_' if event.shift
+  held ..= 'super_' if event.super
+  kind = if event.button == 2 then 'middle_'
+  elseif event.button == 3 then 'right_'
+  elseif event.nr_presses == 2 then 'double_'
+  else ''
+  held .. kind .. 'click'
 
 -- the cursor moves that every caret makes, by key name; the collapse says where a selection goes
 -- when the move is plain (left to its start, right to its end)
@@ -165,6 +188,7 @@ class Editor extends PropertyObject
       on_button_press: self\_on_button_press
       on_button_release: self\_on_button_release
       on_motion_event: self\_on_motion_event
+      on_motion_leave: self\_on_pointer_leave
       on_focus_in: self\_on_focus
       on_focus_out: self\_on_focus_lost
       on_insert_at_cursor: self\_on_insert_at_cursor
@@ -794,6 +818,8 @@ class Editor extends PropertyObject
   -- private
   _show_buffer: (buffer, opts={}) =>
     @template_session\finish! if @template_session
+    @clear_pointer_marks!
+    @pointer_pos = nil
     @selection\remove!
     @remove_popup!
 
@@ -934,6 +960,7 @@ class Editor extends PropertyObject
 
   release: =>
     @template_session\finish! if @template_session
+    @clear_pointer_marks!
     @buffer.last_shown = sys.time! unless @_is_previewing
     @buffer\remove_view_ref!
     @completion_popup\release!
@@ -1107,6 +1134,17 @@ class Editor extends PropertyObject
       @_begin_gesture gesture, pos if pos
       return true
 
+    -- a gesture that the things under the mouse take (the frame said so with the marks of this place): they get it, not
+    -- the editor. The gestures of the carets (Alt+click, Ctrl+Shift+click ...) were the editor's own, above.
+    verb = click_verb event
+    if verb and @_pointer_takes verb, event.x, event.y
+      pos = @_char_at_coordinates event.x, event.y
+      signal.emit 'editor-click', {
+        editor: self, :pos, x: event.x, y: event.y, button: event.button, presses: event.nr_presses
+        control: event.control, alt: event.alt, shift: event.shift, super: event.super
+      }
+      return true
+
     @view\clear_extra_carets!
     if event.button == 3
       -- a right click puts the cursor where the mouse is (unless it is in a selection)
@@ -1153,6 +1191,11 @@ class Editor extends PropertyObject
       return true
 
   _on_motion_event: (view, event) =>
+    if @_gesture or @drag_press_nr_presses
+      @clear_pointer_marks! -- a drag is no hover
+    else
+      @_track_pointer event.x, event.y
+
     if @_gesture
       pos = @view\position_from_coordinates event.x, event.y, fuzzy: true
       pos = 1 if not pos and event.y < 0
@@ -1171,6 +1214,67 @@ class Editor extends PropertyObject
         unless sel_start == sel_end
           @selection\set sel_start, sel_end
           true
+
+  -- The character under the point (x, y) of the view as a position, nil when the point is not on one (the empty part of a
+  -- line, below the text). The cursor goes between two characters, this is the character that the mouse is on.
+  _char_at_coordinates: (x, y) =>
+    byte_offset = @view\character_at_coordinates x, y
+    byte_offset and @buffer\char_offset(byte_offset)
+
+  -- Where the mouse rests: when it comes to another character, 'editor-hover' tells (pos is nil off the text). What can be
+  -- clicked there is not known here, the frame finds it and answers with set_pointer_marks.
+  _track_pointer: (x, y) =>
+    pos = @_char_at_coordinates x, y
+    return if pos == @pointer_pos
+    @pointer_pos = pos
+    @clear_pointer_marks! if @_pointer_marks and not @_pointer_covers pos
+    signal.emit 'editor-hover', {editor: self, :pos, :x, :y}
+
+  _on_pointer_leave: =>
+    return unless @pointer_pos
+    @pointer_pos = nil
+    @clear_pointer_marks!
+    signal.emit 'editor-hover', {editor: self, x: 0, y: 0}
+
+  -- the marks hold (line, first column, column after the last) of the stretches the frame found clickable: whether pos is on one
+  _pointer_covers: (pos) =>
+    return false unless pos and @_pointer_marks
+    line = @buffer.lines\at_pos pos
+    return false unless line
+    column = pos - line.start_pos + 1
+    for mark in *@_pointer_marks
+      return true if mark.line == line.nr and column >= mark.start and column < mark.stop
+    false
+
+  -- whether the things under the mouse take a gesture (a verb: ctrl_click, middle_click ...)
+  _pointer_takes: (verb, x, y) =>
+    return false unless @_pointer_marks and @_pointer_verbs and @_pointer_verbs[verb]
+    @_pointer_covers @_char_at_coordinates(x, y)
+
+  -- What the frame found at the mouse: marks are the stretches to underline, each {line, start, stop} (columns from 1, stop
+  -- not part of it), cursor the name of the mouse cursor over them (pointer, help ...; nothing is the text cursor) and verbs
+  -- a set of the gestures that the things there take (see click_verb). What was marked before is taken away.
+  set_pointer_marks: (marks, cursor, verbs) =>
+    @clear_pointer_marks!
+    buffer = @buffer
+    kept = {}
+    for mark in *(marks or {})
+      line = buffer.lines[mark.line]
+      continue unless line and mark.stop > mark.start
+      kept[#kept + 1] = mark
+      highlights.apply 'pointer_link', buffer, line.start_pos + mark.start - 1, mark.stop - mark.start
+
+    return if #kept == 0
+    @_pointer_marks = kept
+    @_pointer_verbs = verbs or {}
+    @view\set_mouse_cursor cursor
+
+  clear_pointer_marks: =>
+    return unless @_pointer_marks
+    @_pointer_marks = nil
+    @_pointer_verbs = nil
+    highlights.remove_all 'pointer_link', @buffer if @buffer
+    @view\set_mouse_cursor 'text' if @view
 
   -- The mouse gestures that make several carets. The window manager of a desktop often keeps Alt for itself (to move
   -- a window), so every gesture has a second way:
@@ -1914,6 +2018,28 @@ signal.register 'editor-ctrl-click',
   parameters:
     editor: 'The editor that was clicked'
     word: 'The word under the mouse'
+
+signal.register 'editor-click',
+  description: 'Signaled when a mouse gesture is taken by the things under the mouse (see Editor.set_pointer_marks)'
+  parameters:
+    editor: 'The editor that was clicked'
+    pos: 'The position of the character under the mouse'
+    x: 'The x of the mouse in the view'
+    y: 'The y of the mouse in the view'
+    button: 'The mouse button'
+    presses: 'How many presses (2 is a double click)'
+    control: 'Whether Ctrl was held'
+    alt: 'Whether Alt was held'
+    shift: 'Whether Shift was held'
+    super: 'Whether Super was held'
+
+signal.register 'editor-hover',
+  description: 'Signaled when the mouse comes to another character of an editor, or leaves it'
+  parameters:
+    editor: 'The editor that the mouse is over'
+    pos: 'The position of the character under the mouse, nil when it is on none'
+    x: 'The x of the mouse in the view'
+    y: 'The y of the mouse in the view'
 
 signal.register 'editor-gutter-click',
   description: 'Signaled when the gutter of an editor is clicked, on the line of the click'

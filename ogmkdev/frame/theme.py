@@ -129,6 +129,8 @@ def howl_css(mode: str, scheme: str) -> str:
         # the edge line (eclipse-style margin) at the column of the file's max_line_length
         f"flair.edge_line {{ shape: pipe; border-color: {colors['gutter_foreground']}; width: 1px; }}",
         veil_flair("list-selection", colors),
+        # what the mouse can follow (a name of the index, a file that the text names) is underlined while the mouse is on it
+        f"flair.pointer-link {{ shape: underline; border-color: {colors['link']}; width: 1px; }}",
         *cursor_flairs(colors),
         # the editor is the editing surface only: no title bar, no processes, activity or inspection
         # indicators; the cursor position (footer) stays

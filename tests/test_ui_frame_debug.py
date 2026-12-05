@@ -113,7 +113,7 @@ class FrameXdebugTests(unittest.TestCase):
             finally:
                 if frame._debugger is not None:
                     frame.stop_debugging()
-                frame.destroy()
+                frame.close()  # stops its timers; destroy() would leave them running
 
 
 GDB_FIXTURE = os.path.join(HERE, "fixtures", "gdb_target.c")
@@ -170,7 +170,7 @@ class FrameGdbTests(unittest.TestCase):
             finally:
                 if frame._debugger is not None:
                     frame.stop_debugging()
-                frame.destroy()
+                frame.close()  # stops its timers; destroy() would leave them running
 
 
 if __name__ == "__main__":

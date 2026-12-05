@@ -227,6 +227,68 @@ def xid_of(frame):
         return None
 
 
+def text_area_of(frame, path):
+    """The widget that the Howl editor of ``path`` draws its text in (the drawing area with the css class ``htextview``), or None."""
+    for page, known in frame.area.pages.items():
+        if known == path:
+            for widget in walk(page):
+                if widget.has_css_class("htextview"):
+                    return widget
+    return None
+
+
+def editor_point(frame, path, line, column):
+    """Where the character at a line and column (1-based) of the editor of ``path`` is, as (x, y) in the coordinates of the frame's
+    window: the point to move the mouse to. None when the editor does not show such a character."""
+    area = text_area_of(frame, path)
+    spot = frame.editors.char_xy(path, line, column)
+    if area is None or spot is None:
+        return None
+    found, bounds = area.compute_bounds(frame)
+    if not found:
+        return None
+    return int(bounds.get_x() + spot[0]), int(bounds.get_y() + spot[1])
+
+
+def _xdotool(*args):
+    import subprocess
+
+    subprocess.run(["xdotool", *map(str, args)], check=False)
+
+
+def move_mouse(frame, point, settle=0.4) -> bool:
+    """The mouse pointer goes to a point of the frame's window (coordinates in the window), in two steps, so that the editor sees it
+    arrive. False when there is no X window to do it in."""
+    origin = x11_origin(frame)
+    if origin is None:
+        return False
+    xid, left, top = origin
+    _xdotool("windowfocus", xid)
+    pump_until(lambda: False, timeout=0.2)
+    _xdotool("mousemove", left + point[0] - 6, top + point[1])
+    pump_until(lambda: False, timeout=0.15)
+    _xdotool("mousemove", left + point[0], top + point[1])
+    pump_until(lambda: False, timeout=settle)
+    return True
+
+
+def click_mouse(frame, point, button=1, modifiers=(), presses=1, settle=0.6) -> bool:
+    """A click of the mouse at a point of the frame's window while the keys of ``modifiers`` (xdotool names: ``ctrl``, ``alt``,
+    ``shift``) are held; ``presses`` 2 is a double click. False when there is no X window to do it in."""
+    if not move_mouse(frame, point):
+        return False
+    for key in modifiers:
+        _xdotool("keydown", key)
+    pump_until(lambda: False, timeout=0.1)
+    for _ in range(presses):
+        _xdotool("click", button)
+        pump_until(lambda: False, timeout=0.08)
+    for key in reversed(modifiers):
+        _xdotool("keyup", key)
+    pump_until(lambda: False, timeout=settle)
+    return True
+
+
 def send_keys(frame, *keys, settle=0.5) -> None:
     """Real key presses to the window of the frame, as xdotool names them (``ctrl+alt+j``, ``BackSpace``, ``x``). Under xvfb
     there is no window manager: the window is focused first, and other windows of the process, left by earlier tests, must not

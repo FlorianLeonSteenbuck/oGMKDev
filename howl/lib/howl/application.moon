@@ -451,16 +451,165 @@ class Application extends PropertyObject
         target = ed.buffer and ed.buffer.file == file and column or 0
         ed.edge_column = target if ed.edge_column != target
 
-    -- Ctrl+click in an editor leaves the word there for the frame (src/embed.c howl_take_click)
-    pending_click = nil
-    -- the word, the column (1-based, 0 when unknown) and the text of the line, tab separated
+    -- The mouse in the editors, for the frame. The frame decides what is under the mouse (the index and the settings are
+    -- there), so the editors only tell it: where the mouse rests, and the clicks that the things there take. Both are
+    -- queued and taken by api.take_pointer; the frame answers a hover with api.pointer_marks (what to underline).
+    pointer_events = {}
+    pointer_editor = nil -- the editor that the mouse is over
+    MAX_LINE_TEXT = 4000 -- bytes of a line that go to the frame with a place
+    MAX_POINTER_ANSWER = 48000 -- bytes of the events that one api.take_pointer gives (a call answers in 64 KB)
+
+    -- where a position of a buffer is, as the frame asks for it: path, line, column (all 1-based), the stretch of the word
+    -- there as columns (first, and the one after the last; 0 and 0 for no word), the word, and the line's text with its tabs
+    -- and line breaks turned into spaces (so that a column of the text is a column of the line)
+    place_of = (editor, pos) ->
+      buffer = editor.buffer
+      return nil unless buffer and buffer.file and pos
+      return nil unless pos >= 1 and pos <= buffer.length + 1
+      line = buffer.lines\at_pos pos
+      return nil unless line
+      first, last, word = 0, 0, ''
+      group = buffer\context_at(pos).word
+      if not group.empty and group.start_pos >= line.start_pos and group.start_pos <= pos and pos <= group.end_pos
+        first = group.start_pos - line.start_pos + 1
+        last = group.end_pos - line.start_pos + 2
+        word = group.text
+      text = line.text\gsub '[\t\n]', ' '
+      text = '' if #text > MAX_LINE_TEXT -- a minified file: the line is not worth sending (the answer has a limit)
+      {path: buffer.file.path, line: line.nr, column: pos - line.start_pos + 1, :first, :last, :word, :text}
+
+    -- one event as a row: kind, path, line, column, first, last, x, y, button, presses, the modifiers (separated by
+    -- commas), the word and the text of the line, tab separated
+    pointer_row = (kind, place, args) ->
+      held = {}
+      held[#held + 1] = 'ctrl' if args.control
+      held[#held + 1] = 'alt' if args.alt
+      held[#held + 1] = 'shift' if args.shift
+      held[#held + 1] = 'super' if args.super
+      table.concat {
+        kind, place.path, place.line, place.column, place.first, place.last
+        math.floor(tonumber(args.x) or 0), math.floor(tonumber(args.y) or 0), tonumber(args.button) or 0
+        tonumber(args.presses) or 0, table.concat(held, ','), place.word, place.text
+      }, '\t'
+
+    queue_pointer = (row, hover) ->
+      if hover -- only the last place the mouse came to counts
+        for i = #pointer_events, 1, -1
+          table.remove pointer_events, i if pointer_events[i].hover
+      pointer_events[#pointer_events + 1] = {:row, :hover}
+      table.remove pointer_events, 1 if #pointer_events > 64
+
+    howl.signal.connect 'editor-hover', (args) ->
+      editor = args.editor
+      place = place_of editor, args.pos
+      if place
+        pointer_editor = editor
+        queue_pointer pointer_row('hover', place, args), true
+      elseif pointer_editor == editor
+        -- off the text, or out of the editor: the frame takes its marks away
+        path = editor.buffer and editor.buffer.file and editor.buffer.file.path
+        queue_pointer "leave\t#{path or ''}", true if path
+
+    howl.signal.connect 'editor-click', (args) ->
+      place = place_of args.editor, args.pos
+      queue_pointer pointer_row('click', place, args) if place
+
+    -- Ctrl+click on a word (the editor's own gesture when nothing there took it), and the same asked for by a command or by a
+    -- link of an inspection: the word of the editor's cursor
     howl.signal.connect 'editor-ctrl-click', (args) ->
-      text = (args.line_text or '')\gsub('[\t\n]', ' ')
-      pending_click = "#{args.word}\t#{args.column or 0}\t#{text}"
+      editor = args.editor
+      return unless editor and editor.buffer and editor.buffer.file
+      place = place_of editor, editor.cursor.pos
+      return unless place
+      place.word = args.word if args.word and args.word != ''
+      place.column = args.column if args.column and args.column > 0
+      place.text = (args.line_text or place.text)\gsub('[\t\n]', ' ') if args.line_text
+      queue_pointer pointer_row('click', place, {control: true, button: 1, presses: 1})
+
+    -- the events since the last call, one row each (see pointer_row); '' for none (src/embed.c howl_call). What does not fit in
+    -- the answer stays for the next call. The argument names the files (one path per line) whose events are wanted: a frame
+    -- takes the mouse of its own editors only, so a second window does not take away what the first one is waiting for. Without
+    -- an argument every event is taken.
+    api.take_pointer = (argument) ->
+      wanted = nil
+      if argument and argument != ''
+        wanted = {}
+        wanted[path] = true for path in argument\gmatch '[^\n]+'
+      rows, size, taken = {}, 0, {}
+      for i, event in ipairs pointer_events
+        if wanted
+          path = event.row\match '^[^\t]*\t([^\t]*)'
+          continue unless path and wanted[path]
+        break if #rows > 0 and size + #event.row + 1 > MAX_POINTER_ANSWER
+        rows[#rows + 1] = event.row
+        taken[#taken + 1] = i
+        size += #event.row + 1
+      table.remove pointer_events, taken[i] for i = #taken, 1, -1
+      table.concat rows, '\n'
+
+    -- What the frame found under the mouse, for the editor the mouse is over: the path of its file, the name of the mouse cursor
+    -- and the gestures that the things there take (separated by commas) in a first row, then one row of line, first column
+    -- and column after the last for every stretch to underline. "1" when an editor took it, "" when none did.
+    api.pointer_marks = (argument) ->
+      head, rest = argument\match '^([^\n]*)\n?(.*)$'
+      path, cursor, verbs = head\match '^([^\t]*)\t([^\t]*)\t?(.*)$'
+      editor = pointer_editor
+      return '' unless editor and editor.buffer and editor.buffer.file and editor.buffer.file.path == path
+      marks = {}
+      for line, start, stop in rest\gmatch '(%d+)\t(%d+)\t(%d+)'
+        marks[#marks + 1] = {line: tonumber(line), start: tonumber(start), stop: tonumber(stop)}
+      taken = {}
+      taken[verb] = true for verb in verbs\gmatch '[^,]+'
+      editor\set_pointer_marks marks, cursor, taken
+      '1'
+
+    -- Where a character is, for the tests of the frame: line and column (1-based) of the editor that shows a file as the
+    -- argument ("path<TAB>line<TAB>column"), the answer is the middle of the character as "x<TAB>y" in the coordinates of the
+    -- text area (what a motion or a click of the mouse has); '' when there is no such character
+    api.char_xy = (argument) ->
+      path, line_nr, column = argument\match '^([^\t]*)\t(%d+)\t(%d+)$'
+      return '' unless path
+      file = File path
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file
+        line = buffer.lines[tonumber line_nr]
+        continue unless line
+        pos = line.start_pos + tonumber(column) - 1
+        continue unless pos <= line.end_pos
+        point = ed.view\coordinates_from_position buffer\byte_offset(pos)
+        continue unless point
+        -- coordinates_from_position has the x of the view's container (the gutter is in it), the mouse that of the text area
+        offset = ed.view.d_area\translate_coordinates ed.view.bin, 0, 0
+        return "#{point.x - offset + math.floor(point.width / 2)}\t#{point.y + math.floor(point.height / 2)}"
+      ''
+
+    -- What the editor that shows a file has of the frame's marks, for the tests of the frame: the name of the mouse cursor, the
+    -- gestures that the things under the mouse take (separated by commas) and one "line<TAB>start<TAB>stop" row of the marks
+    -- of the editor for each stretch that is underlined. '' for an editor without marks.
+    api.pointer_state = (path) ->
+      file = File path
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file
+        marks = ed._pointer_marks
+        return '' unless marks
+        verbs = [verb for verb in pairs(ed._pointer_verbs or {})]
+        table.sort verbs
+        rows = {"#{ed.view.mouse_cursor or ''}\t#{table.concat verbs, ','}"}
+        for mark in *marks
+          rows[#rows + 1] = "#{mark.line}\t#{mark.start}\t#{mark.stop}"
+        return table.concat rows, '\n'
+      ''
+
+    -- the word and its column of the oldest queued click, for the C function howl_take_click that came before take_pointer
     _G.HOWL_EMBED_TAKE_CLICK = ->
-      word = pending_click or ''
-      pending_click = nil
-      word
+      for i, event in ipairs pointer_events
+        fields = [field for field in (event.row .. '\t')\gmatch '([^\t]*)\t']
+        if fields[1] == 'click'
+          table.remove pointer_events, i
+          return "#{fields[12]}\t#{fields[4]}\t#{fields[13] or ''}"
+      ''
 
     -- breakpoints: a 'breakpoint' marker on the first character of the line; a left click in the
     -- gutter toggles it, the command does so for the current line (used by the frame's menus)

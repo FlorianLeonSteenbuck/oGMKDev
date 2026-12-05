@@ -29,10 +29,8 @@ the docs).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
-
-from . import Failure, failed
 
 TOAST_KINDS = ("error", "warning", "hint", "info", "doc", "template")
 MODIFIERS = ("ctrl", "alt", "shift", "super")  # in the order they are written in a verb: ctrl_alt_click
@@ -45,13 +43,20 @@ PLAIN = ("hover", "dwell", "context_menu", "cursor", "covers")
 
 @dataclass(frozen=True)
 class Place:
-    """Where the pointer is: a file, a line and a column (1-based), and where on the screen (to anchor a toast)."""
+    """Where the pointer is: a file, a line and a column (1-based), and where on the screen (to anchor a toast). A host that
+    knows the text there also gives the ``word`` under the pointer with the columns it stretches over (``word_start``, and
+    ``word_end`` which is the column after the last, both 0 without a word) and the ``text`` of the line, so that what is asked
+    for a place need not read the file again."""
 
     path: str = ""
     line: int = 0
     column: int = 0
     x: float = 0.0
     y: float = 0.0
+    word: str = ""
+    word_start: int = 0
+    word_end: int = 0
+    text: str = ""
 
 
 @dataclass(frozen=True)
@@ -184,13 +189,15 @@ def can(thing: Any, verb: str) -> bool:
 
 class Spanning:
     """A base for things that sit on a stretch of one line: ``covers`` follows from ``line``, ``start`` and ``end`` (columns,
-    1-based, the end not included; an ``end`` of 0 is the rest of the line). A type that spans lines writes its own ``covers``."""
+    1-based, the end not included; an ``end`` of 0 is the rest of the line). A type that spans lines writes its own ``covers``.
+    A thing that can be clicked is underlined while the pointer is on it, unless it sets ``underline`` to False."""
 
     path: str = ""
     line: int = 0
     start: int = 0
     end: int = 0
     priority: int = 0
+    underline: bool = True
 
     def covers(self, place: Place) -> bool:
         if self.path and place.path and self.path != place.path:
@@ -295,10 +302,13 @@ class Touch:
     def marks(self) -> List[Tuple[int, int, int]]:
         """The stretches to underline while the pointer is on the place: (line, first column, column after the last) of
         every thing there that can be clicked and says where it sits (``line``, ``start`` and ``end``, as ``Spanning``
-        has them; an ``end`` of 0 is not a stretch and is left out)."""
+        has them; an ``end`` of 0 is not a stretch and is left out). A thing whose ``underline`` is False (a link whose target
+        is not there) can be clicked, but is not marked as if it led somewhere."""
         found: List[Tuple[int, int, int]] = []
         for thing in self.things:
             if not any(VERB_CLICK.match(verb) for verb in verbs_of(thing)):
+                continue
+            if getattr(thing, "underline", True) is False:
                 continue
             line, start, end = (getattr(thing, name, 0) for name in ("line", "start", "end"))
             if all(isinstance(value, int) for value in (line, start, end)) and line > 0 and start > 0 and end > start:

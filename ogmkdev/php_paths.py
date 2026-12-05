@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Optional
+from typing import Optional, Tuple
 
 _LITERAL = r"""(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
 _DIRECTORY = r"(?:__DIR__|dirname\(\s*__FILE__\s*\))"
@@ -22,9 +22,10 @@ def _value(literal: str) -> str:
     return literal[1:-1].replace("\\\\", "\\").replace("\\'", "'").replace('\\"', '"')
 
 
-def path_at(line: str, column: int, folder: str) -> Optional[str]:
+def path_span_at(line: str, column: int, folder: str) -> Optional[Tuple[str, int, int]]:
     """The path that the chain of string literals on ``line`` builds from ``folder`` when the 1-based ``column`` lies in
-    one of its literals (in any of them: the whole chain is one path), or None for every other place of the line."""
+    one of its literals (in any of them: the whole chain is one path), with the stretch of the literals as (path, first
+    column, column after the last); None for every other place of the line."""
     index = column - 1
     if index < 0:
         return None
@@ -34,5 +35,12 @@ def path_at(line: str, column: int, folder: str) -> Optional[str]:
         literals = list(_LITERAL_PATTERN.finditer(chain))
         if any(base + literal.start() <= index < base + literal.end() for literal in literals):
             text = "".join(_value(literal.group(0)) for literal in literals)
-            return os.path.normpath(folder + text)
+            return (os.path.normpath(folder + text), base + literals[0].start() + 1, base + literals[-1].end() + 1)
     return None
+
+
+def path_at(line: str, column: int, folder: str) -> Optional[str]:
+    """The path that the chain of string literals on ``line`` builds from ``folder`` when the 1-based ``column`` lies in
+    one of its literals (in any of them: the whole chain is one path), or None for every other place of the line."""
+    found = path_span_at(line, column, folder)
+    return found[0] if found else None
