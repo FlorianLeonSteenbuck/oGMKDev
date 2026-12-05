@@ -1,8 +1,12 @@
 """Settings: typed options, and the layers their values come from.
 
-An ``Option`` describes one setting: its key, its kind (bool, int, text, choice, color), its default and its group (the
+An ``Option`` describes one setting: its key, its kind (bool, int, text, choice, color, list), its default and its group (the
 category path of the settings dialog: "Diagnostics / PHP"). ``Options`` is the registry of them: a part of the program (an
 extension) adds its own options, and what reads or edits settings finds them there.
+
+A ``list`` option is a list of texts: its value is the list, its text is the items joined by the option's ``separator``
+("tests,test,spec"). ``ui`` is the UI reference: the name of the way a dialog shows the option ("switch", "rows", "segmented" ...); empty,
+the dialog picks the one that fits the kind. The kit does not know what the names mean, the dialog does.
 
 The values live in layers: the **default** of the option, then named layers that the program fills, in an order, the last
 one wins (for example ``global``, ``project`` and ``file``). ``Layers`` answers which text a key has, which layer it
@@ -20,13 +24,13 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from . import Failure, failed
 
-KINDS = ("bool", "int", "text", "choice", "color")
+KINDS = ("bool", "int", "text", "choice", "color", "list")
 COLOUR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 TRUE = ("true", "on", "yes", "1")
 FALSE = ("false", "off", "no", "0")
 KEY = re.compile(r"^[a-z][a-z0-9_]*$")
 
-Value = Union[bool, int, str]
+Value = Union[bool, int, str, List[str]]
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,8 @@ class Option:
     description: str = ""
     minimum: Optional[int] = None     # the least an int can be
     maximum: Optional[int] = None
+    separator: str = ","              # what separates the items of a list in its text
+    ui: str = ""                      # the UI reference: how a dialog shows it; empty: the one that fits the kind
 
 
 class Options:
@@ -110,6 +116,8 @@ class Options:
             return text if text in option.choices else failed(f"{option.key}: one of {', '.join(option.choices)}")
         if option.kind == "color":
             return text if COLOUR.match(text) else failed(f"{option.key}: expected #RRGGBB")
+        if option.kind == "list":
+            return [item.strip() for item in text.split(option.separator) if item.strip()]
         return text
 
     def format(self, key: str, value: Any) -> str:
@@ -117,6 +125,8 @@ class Options:
         option = self._options.get(key)
         if option is not None and option.kind == "bool":
             return "true" if value else "false"
+        if option is not None and option.kind == "list" and isinstance(value, (list, tuple)):
+            return option.separator.join(str(item) for item in value)
         return str(value)
 
 

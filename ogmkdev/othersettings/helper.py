@@ -15,7 +15,7 @@ def _is_unsupported_single(instance: Any) -> bool:
 
 def _list_fits(instance: List[Any], typ: SettingsTyp) -> bool:
     for accepts, kind in typ.valid_outputs:
-        if kind is OutputTyp.LIST and any(accepts(entry) for entry in instance):
+        if kind is OutputTyp.LIST and (not instance or any(accepts(entry) for entry in instance)):
             return True
         if kind is OutputTyp.PAIR_LIST and all(accepts(entry) for entry in instance):
             return True

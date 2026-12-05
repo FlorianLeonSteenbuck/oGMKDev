@@ -2,7 +2,7 @@
 
 The settings of the program are EditorConfig files (``ogmkdev.settings``): the global one of the user, the project's own, and
 the ones next to the files. The facade puts the typed options of ``ogmkdev.kit.settings`` over them: every setting of the
-schema is an ``Option`` with a kind (bool, int, text, choice, color), and an extension adds its own with ``option(...)``. They
+schema is an ``Option`` with a kind (bool, int, text, choice, color, list), and an extension adds its own with ``option(...)``. They
 all read and write the same files, so an extension's setting is edited in the settings dialog like the others.
 
 ``value("indent_size", path)`` is the typed value for a file (``4``, not ``"4"``); ``text`` is what the file holds;
@@ -18,13 +18,15 @@ from ..kit import Failure, failed
 from ..kit.settings import Layers, Option, Options
 
 KIND_OF = {"choice": "choice", "int": "int", "bool": "bool", "color": "color", "text": "text", "pairs": "text",
-           "folders": "text"}
+           "folders": "list", "list": "list", "rules": "list"}
 
 
 def option_of(setting: program_settings.Setting) -> Option:
     """The option for a setting of the schema. A setting whose default does not fit its kind is a text option."""
     kind = KIND_OF.get(setting.kind, "text")
-    option = Option(setting.key, setting.label, kind, setting.default, tuple(setting.choices), setting.group)
+    separator = ";" if setting.kind == "rules" else ","
+    option = Option(setting.key, setting.label, kind, setting.default, tuple(setting.choices), setting.group,
+                    separator=separator, ui=program_settings.ui_of(setting))
     return option if not isinstance(Options().add(option), Failure) else Option(
         setting.key, setting.label, "text", setting.default, (), setting.group)
 
@@ -39,14 +41,16 @@ class Settings:
 
     def option(self, key: str, label: str, kind: str = "text", default: str = "", choices: Tuple[str, ...] = (),
                group: str = "Extensions", description: str = "", minimum: Optional[int] = None,
-               maximum: Optional[int] = None) -> Union[Option, Failure]:
+               maximum: Optional[int] = None, ui: str = "") -> Union[Option, Failure]:
         """An extension adds its own option; it shows in the settings dialog under ``group`` and is stored in the
-        EditorConfig files like the others. A key that exists already is refused."""
-        added = self.options.add(Option(key, label, kind, default, tuple(choices), group, description, minimum, maximum))
+        EditorConfig files like the others. ``ui`` is the UI reference that says how the dialog shows it (empty: the one that fits
+        the kind). A key that exists already is refused."""
+        added = self.options.add(Option(key, label, kind, default, tuple(choices), group, description, minimum, maximum,
+                                        ui=ui))
         if isinstance(added, Failure):
             return added
         self._extra.append(program_settings.Setting(key, label or key, group, "choice" if kind == "choice" else kind,
-                                                    default, tuple(choices)))
+                                                    default, tuple(choices), ui=ui))
         return added
 
     def schema(self) -> Tuple[program_settings.Setting, ...]:

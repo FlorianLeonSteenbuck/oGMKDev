@@ -30,6 +30,15 @@ def colour_of(text):
     return colour
 
 
+def put_rows(editor, rows):
+    """What a person does to put these rows into a list: removes the rows there are and adds each of the new ones (every step is a
+    change of the list, as it is when the buttons are clicked)."""
+    for row in list(editor._rows):
+        editor.remove(row)
+    for text in rows:
+        editor.add(text, focus=False)
+
+
 class RoleCssTests(unittest.TestCase):
     """The CSS of the buttons (pure: it needs no display)."""
 
@@ -264,14 +273,14 @@ class ExplorerTests(unittest.TestCase):
         self.assertEqual(explorer_module.BOLD, cells["weight"])
         self.assertEqual("", self.cells(explorer, "web")["role"], "the folder above has no role")
 
-    def test_a_role_goes_to_everything_below_and_the_text_field_shows_the_rule(self):
+    def test_a_role_goes_to_everything_below_and_the_list_of_rules_shows_the_rule(self):
         dialog, explorer = self.explorer()
         explorer.select(self.path("web"))
         explorer.choose("build")
         for relative in ("web", "web/css", "web/js"):
             self.assertEqual("Build", self.cells(explorer, relative)["role"], relative)
-        field = dialog._rows["ogmkdev_folder_rules"][1]
-        self.assertEqual("web=build", field.get_text(), "the text field of the page shows what the explorer wrote")
+        rules = dialog._rows["ogmkdev_folder_rules"][1]
+        self.assertEqual(["web=build"], rules.rows(), "the list of rules on the page shows what the explorer wrote")
         self.assertTrue(dialog._rows["ogmkdev_folder_rules"][2].get_sensitive(), "and it can be reset")
 
     def test_choosing_again_replaces_the_rule_and_automatic_drops_it(self):
@@ -305,7 +314,7 @@ class ExplorerTests(unittest.TestCase):
         explorer.select(self.path("web/css"))
         explorer.choose("ignored")
         self.assertEqual(DEFAULT_EXCLUDE_TEXT + ",web/css", dialog.values()["ogmkdev_exclude"])
-        self.assertEqual(DEFAULT_EXCLUDE_TEXT + ",web/css", dialog._rows["ogmkdev_exclude"][1].get_text())
+        self.assertEqual(DEFAULT_EXCLUDE_TEXT.split(",") + ["web/css"], dialog._rows["ogmkdev_exclude"][1].rows())
         cells = self.cells(explorer, "web/css")
         self.assertEqual(("Ignored", True, False), (cells["role"], cells["struck"], cells["shown"]))
         self.assertTrue(self.cells(explorer, "web/css/site.css")["struck"])
@@ -363,13 +372,13 @@ class ExplorerTests(unittest.TestCase):
 
     # ------------------------------------------------------------ the settings the explorer reads
 
-    def test_typing_in_a_text_field_changes_the_tree(self):
+    def test_editing_the_rows_of_a_list_changes_the_tree(self):
         dialog, explorer = self.explorer()
         self.assertEqual("Ignored", self.cells(explorer, "vendor")["role"])
-        dialog._rows["ogmkdev_exclude"][1].set_text("docs")
+        put_rows(dialog._rows["ogmkdev_exclude"][1], ["docs"])
         self.assertEqual("", self.cells(explorer, "vendor")["role"], "vendor is no longer ignored")
         self.assertEqual("Ignored", self.cells(explorer, "docs")["role"])
-        dialog._rows["ogmkdev_test_roots"][1].set_text("web")
+        put_rows(dialog._rows["ogmkdev_test_roots"][1], ["web"])
         self.assertEqual("Test", self.cells(explorer, "web/css")["role"], "the name web is a test folder now")
         self.assertEqual("", self.cells(explorer, "tests")["role"], "and tests is not")
 

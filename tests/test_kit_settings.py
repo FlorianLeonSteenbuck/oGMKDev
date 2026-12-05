@@ -52,6 +52,24 @@ class OptionsTests(unittest.TestCase):
         self.assertEqual("false", registry.format("autosave", False))
         self.assertEqual("8", registry.format("indent_size", 8))
 
+    def test_a_list_is_a_list_of_texts_joined_by_the_separator_of_its_option(self):
+        registry = Options([Option("roots", "Roots", "list", "tests,spec"),
+                            Option("rules", "Rules", "list", "a=1; b=2", separator=";")])
+        self.assertEqual(["tests", "spec"], registry.parse("roots", registry.get("roots").default))
+        self.assertEqual(["x", "y z"], registry.parse("roots", " x , y z ,, "))
+        self.assertEqual([], registry.parse("roots", ""), "a list that holds nothing is a value")
+        self.assertEqual(["a=1", "b=2"], registry.parse("rules", "a=1; b=2"))
+        self.assertEqual(["a,b=1"], registry.parse("rules", "a,b=1"), "a comma is no separator of the rules")
+        self.assertEqual("x,y", registry.format("roots", ["x", "y"]))
+        self.assertEqual("a=1;b=2", registry.format("rules", ("a=1", "b=2")))
+        self.assertEqual("", registry.format("roots", []))
+
+    def test_an_option_names_the_ui_that_shows_it_and_the_kit_knows_no_names(self):
+        registry = Options([Option("volume", "Volume", "int", "5", ui="dial"), Option("title", "Title", "text", "t")])
+        self.assertEqual("dial", registry.get("volume").ui)
+        self.assertEqual("", registry.get("title").ui, "none named: the dialog picks the one that fits the kind")
+        self.assertEqual(5, registry.parse("volume", "5"))
+
 
 class LayersTests(unittest.TestCase):
     def setUp(self):

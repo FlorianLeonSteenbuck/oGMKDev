@@ -6,6 +6,10 @@ A SettingsTyp names the kind of input a setting has and the values it may hold. 
 predicates leave booleans out. A PAIR_LIST is a list whose entries must all be pairs; an empty one fits.
 
 A SettingsOutput is plain data, a tuple of its predicate and its OutputTyp: no class with attributes is needed.
+
+A list type holds a list. The Java version tests the entries one fits and so refuses a list with no entry at all; this port lets
+an empty list fit every list type, because a setting that lists nothing (no source folders, no ignored names) has a value: the
+empty list. A list that has entries must have one that fits (a ``LIST`` of texts has a text in it), as in the Java version.
 """
 
 from __future__ import annotations

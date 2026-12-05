@@ -141,6 +141,13 @@ def css(colors: Dict[str, str]) -> str:
         f"button:hover {{ background-color: {hover}; }}",
         f"button:active, button:checked {{ background-color: {pressed}; }}",
         "button:disabled { opacity: 0.45; }",
+        # a few choices as buttons side by side (the settings dialog): one hairline between two of them, the chosen one has the accent
+        f".ogmkdev-segmented button {{ border: 1px solid {line}; border-radius: 0; background-color: alpha({text}, 0.04); }}",
+        ".ogmkdev-segmented button:not(:first-child) { margin-left: -1px; }",
+        ".ogmkdev-segmented button:first-child { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }",
+        ".ogmkdev-segmented button:last-child { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }",
+        f".ogmkdev-segmented button:hover {{ background-color: {hover}; }}",
+        f".ogmkdev-segmented button:checked {{ background-color: alpha({accent}, 0.30); border-color: {accent}; }}",
         f"button:focus-visible {{ outline: 2px solid alpha({accent}, 0.6); outline-offset: -2px; }}",
         # entries
         f"entry, searchentry {{ border: 1px solid {line}; border-radius: 4px; box-shadow: none; min-height: 0; "
@@ -161,6 +168,14 @@ def css(colors: Dict[str, str]) -> str:
         f"check:hover, radio:hover {{ border-color: {accent}; }}",
         f"check:checked, check:indeterminate, radio:checked, radio:indeterminate {{ background-color: {accent}; "
         f"border-color: {accent}; color: {colors['background']}; }}",
+        # switches: a pill with a hairline; when it is on the pill takes the accent, and the slider stays the colour of the page
+        f"switch {{ background-image: none; background-color: alpha({text}, 0.12); border: 1px solid {line}; "
+        f"border-radius: 12px; box-shadow: none; outline: none; padding: 0; margin: 0; }}",
+        f"switch:checked {{ background-color: {accent}; border-color: {accent}; }}",
+        f"switch slider {{ background-image: none; background-color: {colors['background']}; border: 1px solid {line}; "
+        f"border-radius: 50%; box-shadow: none; min-width: 16px; min-height: 16px; margin: 2px; }}",
+        f"switch:checked slider {{ border-color: {colors['background']}; }}",
+        "switch:disabled { opacity: 0.45; }",
         # progress and levels
         f"progressbar > trough, levelbar > trough {{ background-color: alpha({text}, 0.12); border: none; "
         f"border-radius: 3px; min-height: 6px; box-shadow: none; }}",

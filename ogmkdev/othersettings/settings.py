@@ -1,5 +1,6 @@
 """Settings that hold their values in memory (the Java package ``model.settings``: EmptySettings and
-PreStoredSettings), with the typed setters of the colour and the pairs that answer with the value or a failure."""
+PreStoredSettings), with the typed setters of the colour, the pairs and the list of texts that answer with the value or a
+failure."""
 
 from __future__ import annotations
 
@@ -47,8 +48,8 @@ class PreStoredSettings(WriteableSettings):
     """Settings whose providers are given up front and kept in memory.
 
     As in the Java version, a Java-style setter ignores a value of the wrong type for its setting. A lookup of an unknown
-    id answers with a Failure. The setters ``set_color`` and ``set_pairs`` answer with the stored value, or with the reason
-    (a Failure) they were refused; nothing is raised for them.
+    id answers with a Failure. The setters ``set_color``, ``set_pairs`` and ``set_list`` answer with the stored value, or with
+    the reason (a Failure) they were refused; nothing is raised for them.
     """
 
     def __init__(self, providers: Dict[str, SettingProvider]) -> None:
@@ -99,6 +100,10 @@ class PreStoredSettings(WriteableSettings):
         """Stores a copy of the pairs and returns it, or returns why they were refused."""
         return self._offer(id, list(setting_value))
 
+    def set_list(self, id: str, setting_value: List[str]) -> Union[List[str], Failure]:
+        """Stores a copy of a list of texts and returns it, or returns why it was refused."""
+        return self._offer(id, list(setting_value))
+
     def get(self, id: str) -> Union[Any, Failure]:
         if id not in self.providers:
             return failed(f"{id}: there is no such setting")
@@ -118,6 +123,15 @@ class PreStoredSettings(WriteableSettings):
         if id not in self.providers:
             return failed(f"{id}: there is no such setting")
         return self.providers[id].data
+
+    def get_list(self, id: str) -> Union[List[str], Failure]:
+        """A copy of the list of texts of a setting, or the reason it holds none."""
+        if id not in self.providers:
+            return failed(f"{id}: there is no such setting")
+        value = self.providers[id].data
+        if isinstance(value, list) and all(isinstance(entry, str) for entry in value):
+            return list(value)
+        return failed(f"{id}: the setting does not hold a list of texts")
 
     def get_color(self, id: str) -> Union[str, Failure]:
         """The colour of a setting, or the reason it holds none."""

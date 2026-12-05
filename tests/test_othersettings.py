@@ -39,8 +39,12 @@ class TypeCheckTests(unittest.TestCase):
         self.assertFalse(instance_of_settings_typ([1, 2], SettingsTyp.LIST))
         self.assertTrue(instance_of_settings_typ([1, 2], SettingsTyp.CHECKBOXES))
 
-    def test_an_empty_list_fits_nothing(self):
-        self.assertFalse(instance_of_settings_typ([], SettingsTyp.LIST))
+    def test_an_empty_list_fits_every_list_type_and_no_single_one(self):
+        # the Java version refuses it (no entry fits); a setting that lists nothing has a value, so this port takes it
+        for typ in (SettingsTyp.LIST, SettingsTyp.CHECKBOXES, SettingsTyp.MULTI_SETTINGS, SettingsTyp.PAIRS):
+            self.assertTrue(instance_of_settings_typ([], typ), typ.name)
+        for typ in (SettingsTyp.TEXT_LINE, SettingsTyp.SELECT, SettingsTyp.CHECKBOX, SettingsTyp.COLOR):
+            self.assertFalse(instance_of_settings_typ([], typ), typ.name)
 
     def test_a_single_value_is_no_list_and_a_container_is_no_single_value(self):
         self.assertFalse(instance_of_settings_typ("a", SettingsTyp.LIST))
@@ -63,10 +67,11 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaises(WrongSettingsDataException):
             StringLineProvider(None)
 
-    def test_an_empty_list_is_refused_as_in_the_java_version(self):
-        with self.assertRaises(WrongSettingsDataException):
-            StringListProvider([])
+    def test_a_list_provider_holds_the_empty_list_too(self):
+        self.assertEqual(StringListProvider([]).data, [])
         self.assertEqual(StringListProvider(["a"]).data, ["a"])
+        with self.assertRaises(WrongSettingsDataException):
+            StringListProvider([1, 2])  # a list of numbers is no list of texts
 
 
 class PreStoredSettingsTests(unittest.TestCase):
@@ -107,6 +112,30 @@ class PreStoredSettingsTests(unittest.TestCase):
         self.assertEqual(self.settings.get_id(), -1)
         self.assertEqual(self.settings.get_mandatories(), [])
         self.assertEqual(set(self.settings.get_setting_providers()), {"name", "size", "wrap"})
+
+    def test_a_list_of_texts_is_stored_and_read_as_a_copy(self):
+        settings = PreStoredSettings({"names": StringListProvider(["a"])})
+        names = ["x", "y"]
+        self.assertEqual(settings.set_list("names", names), ["x", "y"])
+        names.append("z")  # the list that was given is not the one that is kept
+        self.assertEqual(settings.get_list("names"), ["x", "y"])
+        settings.get_list("names").append("w")  # nor is the list that was read
+        self.assertEqual(settings.get_list("names"), ["x", "y"])
+
+    def test_an_empty_list_is_a_value_and_a_list_that_does_not_fit_is_refused_with_its_reason(self):
+        settings = PreStoredSettings({"names": StringListProvider(["a"]), "name": StringLineProvider("n")})
+        self.assertEqual(settings.set_list("names", []), [])
+        self.assertEqual(settings.get_list("names"), [])
+        for refused in (settings.set_list("names", [1, 2]),   # no texts
+                        settings.set_list("name", ["a"]),     # a text line holds no list
+                        settings.set_list("ghost", ["a"])):   # no such setting
+            self.assertIsInstance(refused, Failure)
+        self.assertEqual(settings.get_list("names"), [], "a refusal changes nothing")
+
+    def test_the_list_of_a_setting_that_holds_none_is_a_failure(self):
+        settings = PreStoredSettings({"name": StringLineProvider("n")})
+        self.assertIsInstance(settings.get_list("name"), Failure)
+        self.assertIsInstance(settings.get_list("ghost"), Failure)
 
 
 class FakeFileSettings(OverrideDynamicSettings):

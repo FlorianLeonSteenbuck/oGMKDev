@@ -12,6 +12,7 @@ they look at what GTK really draws.
 import os
 import re
 import unittest
+from dataclasses import replace
 
 from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase, pump_until, walk, write
 
@@ -27,6 +28,7 @@ except Exception:  # pragma: no cover - reported as a skip
     pass
 
 from ogmkdev import theme as palettes  # noqa: E402
+from ogmkdev.settings import SETTINGS_BY_KEY  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -76,6 +78,22 @@ class FlatCssTests(unittest.TestCase):
             self.assertIn(f"button:active, button:checked {{ background-color: alpha({text}, 0.16); }}", css)
             self.assertIn(f"notebook > header.top tab:checked {{ box-shadow: inset 0 -2px {accent}; }}", css)
             self.assertIn(f"menubar > item:hover, menubar > item:checked {{ background-color: alpha({accent}, 0.20); }}", css)
+
+    def test_a_switch_and_a_row_of_buttons_side_by_side_take_the_accent_of_the_palette(self):
+        for mode, scheme, colours, css in self.all_css():
+            accent, text = colours["accent"], colours["foreground"]
+            with self.subTest(mode=mode, scheme=scheme):
+                self.assertIn(f"switch:checked {{ background-color: {accent}; border-color: {accent}; }}", css)
+                self.assertIn(f"switch slider {{ background-image: none; background-color: {colours['background']};", css)
+                self.assertIn(f".ogmkdev-segmented button:checked {{ background-color: alpha({accent}, 0.30); "
+                              f"border-color: {accent}; }}", css)
+                self.assertIn(f".ogmkdev-segmented button:hover {{ background-color: alpha({text}, 0.09); }}", css)
+        css = frame_theme.frame_css("light", "blend")
+        # the buttons are one control: a hairline between two of them (they overlap by it), the ends rounded and the middle square
+        self.assertIn(".ogmkdev-segmented button:not(:first-child) { margin-left: -1px; }", css)
+        self.assertRegex(css, r"\.ogmkdev-segmented button \{[^}]*border-radius: 0;")
+        self.assertIn(".ogmkdev-segmented button:first-child { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }", css)
+        self.assertIn(".ogmkdev-segmented button:last-child { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }", css)
 
     def test_the_entry_of_a_menu_the_keyboard_is_on_has_the_tint_too(self):
         # GTK's own theme paints the ':selected' entry light grey with black text on every palette: ours must win over it
@@ -210,7 +228,7 @@ class FlatLookTests(FrameTestCase):
                     entry.unset_state_flags(flag)
                 popup.popdown()
 
-    def test_a_spin_button_and_a_check_mark_follow_the_palette(self):
+    def test_a_spin_button_a_switch_and_a_check_mark_follow_the_palette(self):
         for mode in ("light", "dark"):
             with self.subTest(mode=mode):
                 frame = self.frame(mode=mode)
@@ -224,8 +242,21 @@ class FlatLookTests(FrameTestCase):
                 width, height, at = pixels_of(spins[0])
                 self.assertTrue(near(at(4, height // 2), hex_rgb(colours["background"]), 6), f"the field of the spin button is {at(4, height // 2)}")
                 self.assertEqual(hex_rgb(colours["chrome_border"]), tuple(at(0, height // 2)[:3]), "the spin button has no hairline")
-                # the page "Editor / Files" has the check boxes; the one that is on is in the accent
+                # the page "Editor / Files" has switches; the pill of one that is on is in the accent, the one that is off is not
                 dialog.select_category("Editor / Files")
+                pump_until(lambda: False, timeout=0.6)
+                switches = [item for item in walk(dialog) if isinstance(item, Gtk.Switch) and item.get_mapped()]
+                on = [item for item in switches if item.get_active()]
+                off = [item for item in switches if not item.get_active()]
+                self.assertTrue(on and off, "the page has a switch that is on and one that is off")
+                width, height, at = pixels_of(on[0])
+                self.assertTrue(near(at(width // 4, height // 2), hex_rgb(colours["accent"]), 8),
+                                f"the pill of a switch that is on is {at(width // 4, height // 2)}")
+                width, height, at = pixels_of(off[0])
+                self.assertFalse(near(at(width * 3 // 4, height // 2), hex_rgb(colours["accent"]), 40),
+                                 f"the pill of a switch that is off is {at(width * 3 // 4, height // 2)}")
+                # a setting that names the check box is shown with one; a check box that is on is in the accent
+                dialog.page.append(dialog._row_for(replace(SETTINGS_BY_KEY["insert_final_newline"], ui="check")))
                 pump_until(lambda: False, timeout=0.6)
                 marks = [item for item in walk(dialog) if item.get_css_name() == "check" and item.get_mapped()
                          and item.get_state_flags() & Gtk.StateFlags.CHECKED]

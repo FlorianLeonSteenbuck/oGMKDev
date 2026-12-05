@@ -3,9 +3,13 @@ on the right the settings of the selected category, or of the search. Each setti
 reset to its default. The values are edited in an OtherSettings model; Save writes them to the EditorConfig file of
 the scope. A value that is not valid is refused by the model, and the dialog says why; the old value stays.
 
-The project settings have the explorer of the project's folders at the top of File Tree (``ogmkdev/frame/explorer.py``): a click on a
-folder sets its role or ignores it, and the settings of the folders below it (the folder lists, the rules, the ignored folders) change
-with it, as they do when the text fields are typed in.
+How a setting is shown is its UI reference (``settings.ui_of``: the one it names, or the one its SettingsTyp has): a switch, buttons side
+by side, a drop-down, a spin button, a colour button, a text line, or a list as rows with "Add row" (``setting_controls.py``). The
+references are known by name in ``UI_TYPES``, and ``register_ui`` teaches the dialog a new one, for a setting or for a ``Panel``. A
+panel is a part of a category that is no setting: the explorer of the project's folders (``ogmkdev/frame/explorer.py``) stands at
+the top of File Tree in the project settings, a click on a folder sets its role or ignores it, and the settings of the folders below
+it (the folder lists, the rules, the ignored folders) change with it, as they do when their rows are edited. The preview of a TODO
+style stands above its six settings and follows them.
 
 Failures are return values (see ogmkdev.outcome). Nothing here returns None: a missing value is read as its default.
 """
@@ -13,7 +17,8 @@ Failures are return values (see ogmkdev.outcome). Nothing here returns None: a m
 from __future__ import annotations
 
 import os
-from typing import Callable, Dict, List, Optional, Tuple
+from dataclasses import replace
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 import gi
 
@@ -23,15 +28,36 @@ from gi.repository import Gdk, Gtk  # noqa: E402
 
 from .. import folderconfig  # noqa: E402
 from .. import settings as settings_module  # noqa: E402
-from ..othersettings import Pairs, PreStoredSettings  # noqa: E402
+from ..othersettings import PreStoredSettings  # noqa: E402
 from ..outcome import Failure  # noqa: E402
-from ..settings import (ATTACHED_KEY, Setting, SettingsStore, build_model, category_tree, folder_list,  # noqa: E402
-                        folders_text, in_category, in_scope, model_text, model_values, pairs_text, search, set_model_text)
+from ..settings import (ATTACHED_KEY, Panel, Setting, SettingsStore, build_model, category_tree, choice_label,  # noqa: E402
+                        folder_list, folders_text, in_category, in_scope, model_text, model_values, page_order, panels_in,
+                        rows_of, search, set_model_text, text_of_rows, ui_of)
 from .explorer import FolderExplorer  # noqa: E402
 from .panels import _scrolled  # noqa: E402
+from .setting_controls import (ListEditor, PairRow, RuleRow, Segmented, StylePreview, TextRow,  # noqa: E402
+                               icon_button)
 
 DIM_CSS = "dim-label"
 Row = Tuple[Setting, Gtk.Widget, Gtk.Button]
+
+
+class UiType(NamedTuple):
+    """A UI reference the dialog knows: ``build(dialog, setting)`` makes the control of a setting (or of a panel), and a ``wide`` one
+    sits below the label and takes the width of the page (a list, the explorer) instead of standing beside it."""
+
+    build: Callable[["SettingsDialog", Union[Setting, Panel]], Gtk.Widget]
+    wide: bool = False
+
+
+UI_TYPES: Dict[str, UiType] = {}
+
+
+def register_ui(name: str, build: Callable[["SettingsDialog", Union[Setting, Panel]], Gtk.Widget], wide: bool = False) -> None:
+    """Teaches the dialog a UI reference: a setting (``Setting.ui``) or a panel (``Panel.ui``) that names it is shown with the control
+    ``build`` makes. ``build`` reads what the setting holds with ``dialog.text_of(setting)`` and reports what the person chose with
+    ``dialog.changed(setting, text)``; a name that is registered again is replaced."""
+    UI_TYPES[name] = UiType(build, wide)
 
 
 def colour_of(text: str) -> Gdk.RGBA:
@@ -68,10 +94,9 @@ class SettingsDialog(Gtk.Window):
         self._opened: Dict[str, str] = model_values(self.model)  # the values the scope held when the dialog opened
         self._rows: Dict[str, Row] = {}
         self._category = ""
-        self._explorer: Optional[FolderExplorer] = None  # only the project has folders to explore
-        if scope == "project":
-            self._explorer = FolderExplorer(self._explorer_folders, self._folder_texts, self._set_texts,
-                                            getattr(parent, "mode", "light"))
+        self._mode = getattr(parent, "mode", "light")
+        self._explorer: Optional[FolderExplorer] = None  # made when its panel is first shown: only the project has folders
+        self._followers: Dict[str, List[Callable[[], None]]] = {}  # what shows a setting follows it (the panels of the page)
 
         self.search = Gtk.SearchEntry(placeholder_text="Search settings")
         self.search.set_margin_start(8)
@@ -179,16 +204,15 @@ class SettingsDialog(Gtk.Window):
             if child is not self.heading and child is not self.message:
                 self.page.remove(child)
             child = following
-        if self._explorer is not None and self._category == "File Tree" and not self.search.get_text().strip():
-            self.page.append(self._explorer)
-        for setting in shown:
-            self.page.append(self._row_for(setting))
+        self._followers = {}
+        searching = bool(self.search.get_text().strip())
+        panels = [] if searching or not self._category else panels_in(self._category, self.scope)
+        for item in page_order(shown, panels):
+            self.page.append(self._panel_for(item) if isinstance(item, Panel) else self._row_for(item))
         self.message.set_text("" if shown else "No setting matches.")
 
     def _row_for(self, setting: Setting) -> Gtk.Widget:
-        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        line.set_margin_top(6)
-        line.set_margin_bottom(6)
+        ui = self._ui_type(setting)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_hexpand(True)
         label = Gtk.Label(label=setting.label, xalign=0, wrap=True)
@@ -196,99 +220,153 @@ class SettingsDialog(Gtk.Window):
         key.add_css_class(DIM_CSS)
         text.append(label)
         text.append(key)
-        control = self._control_for(setting)
+        control = ui.build(self, setting)
         reset = Gtk.Button.new_from_icon_name("edit-undo-symbolic")
         reset.add_css_class("flat")
+        reset.set_valign(Gtk.Align.CENTER)
         reset.set_tooltip_text(f"Reset to the default: {setting.default}")
         reset.connect("clicked", lambda *_args: self._reset(setting.key))
-        line.append(text)
-        line.append(control)
-        line.append(reset)
+        if ui.wide:  # the label and the reset button on top, the control below them, as wide as the page
+            head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            head.append(text)
+            head.append(reset)
+            line = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            line.append(head)
+            line.append(control)
+        else:
+            control.set_valign(Gtk.Align.CENTER)
+            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            line.append(text)
+            line.append(control)
+            line.append(reset)
+        line.set_margin_top(6)
+        line.set_margin_bottom(6)
         row: Row = (setting, control, reset)
         self._rows[setting.key] = row
         self._update_reset(row)
         return line
 
-    def _control_for(self, setting: Setting) -> Gtk.Widget:
-        current = model_text(self.model, setting)
-        if setting.kind == "bool":
-            check = Gtk.CheckButton(active=current == "true")
-            check.connect("toggled", lambda widget: self._changed(setting, "true" if widget.get_active() else "false"))
-            return check
-        if setting.kind == "int":
-            spin = Gtk.SpinButton.new_with_range(0, 100000, 1)
-            spin.set_value(float(current))
-            spin.connect("value-changed", lambda widget: self._changed(setting, str(int(widget.get_value()))))
-            return spin
-        if setting.kind == "choice":
-            choices = list(setting.choices)
-            dropdown = Gtk.DropDown.new_from_strings(choices)
-            dropdown.set_selected(choices.index(current) if current in choices else 0)
-            dropdown.connect("notify::selected", lambda widget, _p: self._dropdown_changed(setting, choices, widget))
-            return dropdown
-        if setting.kind == "color":
-            button = _colour_button()
-            button.set_rgba(colour_of(current))
-            button.connect("notify::rgba", lambda widget, _p: self._changed(setting, text_of_colour(widget.get_rgba())))
-            return button
-        if setting.kind == "pairs":
-            return self._pairs_control(setting)
-        if setting.kind == "folders":
-            return self._folders_control(setting)
-        entry = Gtk.Entry(text=current, hexpand=True)
-        entry.set_width_chars(28)
-        entry.connect("changed", lambda widget: self._changed(setting, widget.get_text()))
-        return entry
+    def _panel_for(self, panel: Panel) -> Gtk.Widget:
+        """What a panel shows: the control of its UI reference (the panel is not a setting: it has no row and no reset)."""
+        ui = UI_TYPES.get(panel.ui)
+        if ui is None:
+            return Gtk.Label(label=f"{panel.label} ({panel.ui}: no such UI)", xalign=0)
+        return ui.build(self, panel)
+
+    @staticmethod
+    def _ui_type(setting: Setting) -> UiType:
+        """The UI of a setting: the registered one it names or its type has; one that is not registered is the type's."""
+        found = UI_TYPES.get(ui_of(setting))
+        return found if found is not None else UI_TYPES[ui_of(replace(setting, ui=""))]
+
+    def text_of(self, setting: Setting) -> str:
+        """What the dialog holds for a setting now (the text its file would get): what a UI reference reads to show it."""
+        return model_text(self.model, setting)
+
+    def changed(self, setting: Setting, text: str) -> None:
+        """What a UI reference reports: the person chose this text for the setting."""
+        self._changed(setting, text)
+
+    def follow(self, key: str, update: Callable[[], None]) -> None:
+        """Calls ``update`` whenever the setting ``key`` changes, as long as the page is shown (a panel follows its settings)."""
+        self._followers.setdefault(key, []).append(update)
+
+    # ------------------------------------------------------------ the UI references
+
+    def _ui_switch(self, setting: Setting) -> Gtk.Widget:
+        """A switch: a bool (true, false) or a choice that is on or off."""
+        words = ("on", "off") if setting.kind == "choice" else ("true", "false")
+        switch = Gtk.Switch(active=self.text_of(setting) == words[0])
+        switch.connect("notify::active", lambda widget, _p: self._changed(setting, words[0 if widget.get_active() else 1]))
+        return switch
+
+    def _ui_check(self, setting: Setting) -> Gtk.Widget:
+        check = Gtk.CheckButton(active=self.text_of(setting) == "true")
+        check.connect("toggled", lambda widget: self._changed(setting, "true" if widget.get_active() else "false"))
+        return check
+
+    def _ui_spin(self, setting: Setting) -> Gtk.Widget:
+        spin = Gtk.SpinButton.new_with_range(0, 100000, 1)
+        spin.set_value(float(self.text_of(setting)))
+        spin.connect("value-changed", lambda widget: self._changed(setting, str(int(widget.get_value()))))
+        return spin
+
+    def _ui_dropdown(self, setting: Setting) -> Gtk.Widget:
+        current, choices = self.text_of(setting), list(setting.choices)
+        dropdown = Gtk.DropDown.new_from_strings([choice_label(choice) for choice in choices])
+        dropdown.set_selected(choices.index(current) if current in choices else 0)
+        dropdown.connect("notify::selected", lambda widget, _p: self._dropdown_changed(setting, choices, widget))
+        return dropdown
 
     def _dropdown_changed(self, setting: Setting, choices: List[str], dropdown: Gtk.DropDown) -> None:
         selected = dropdown.get_selected()
         if selected < len(choices):
             self._changed(setting, choices[selected])
 
-    def _pairs_control(self, setting: Setting) -> Gtk.Widget:
-        """The keyword and priority pairs as rows: a keyword, a priority, a button that removes the row, and a button
-        that adds one. Every change puts all rows into the model as one text."""
-        current = self.model.get_pairs(setting.key)
-        start: Pairs = [] if isinstance(current, Failure) else current
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        rows_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        lines: List[Tuple[Gtk.Entry, Gtk.SpinButton, Gtk.Box]] = []
+    def _ui_segmented(self, setting: Setting) -> Gtk.Widget:
+        """A few short choices as buttons side by side."""
+        choices = list(setting.choices)
+        return Segmented(choices, self.text_of(setting), lambda choice: self._changed(setting, choice),
+                         {choice: choice_label(choice) for choice in choices})
 
-        def changed(*_args: object) -> None:
-            pairs: Pairs = [(entry.get_text().strip(), int(spin.get_value())) for entry, spin, _line in lines]
-            self._changed(setting, pairs_text(pairs))
+    def _ui_colour(self, setting: Setting) -> Gtk.Widget:
+        button = _colour_button()
+        button.set_rgba(colour_of(self.text_of(setting)))
+        button.connect("notify::rgba", lambda widget, _p: self._changed(setting, text_of_colour(widget.get_rgba())))
+        return button
 
-        def remove(line: Gtk.Box) -> None:
-            lines[:] = [row for row in lines if row[2] is not line]
-            rows_box.remove(line)
-            changed()
+    def _ui_entry(self, setting: Setting) -> Gtk.Widget:
+        entry = Gtk.Entry(text=self.text_of(setting), hexpand=True)
+        entry.set_width_chars(28)
+        entry.connect("changed", lambda widget: self._changed(setting, widget.get_text()))
+        return entry
 
-        def add(keyword: str, priority: int) -> None:
-            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            entry = Gtk.Entry(text=keyword)
-            entry.set_width_chars(16)
-            spin = Gtk.SpinButton.new_with_range(0, 99, 1)
-            spin.set_value(float(priority))
-            delete = Gtk.Button.new_from_icon_name("list-remove-symbolic")
-            delete.add_css_class("flat")
-            delete.set_tooltip_text("Remove this keyword")
-            line.append(entry)
-            line.append(spin)
-            line.append(delete)
-            lines.append((entry, spin, line))
-            rows_box.append(line)
-            entry.connect("changed", changed)
-            spin.connect("value-changed", changed)
-            delete.connect("clicked", lambda *_args: remove(line))
+    def _rows_control(self, setting: Setting, kind: Optional[object], ordered: bool = False) -> Gtk.Widget:
+        """A list of the setting as rows of ``kind``: every change puts all rows into the model as the text the file keeps."""
+        return ListEditor(rows_of(setting, self.text_of(setting)),
+                          lambda rows: self._changed(setting, text_of_rows(setting, rows)), kind,  # type: ignore[arg-type]
+                          ordered=ordered)
 
-        for keyword, priority in start:
-            add(keyword, priority)
-        add_button = Gtk.Button(label="Add a keyword")
-        add_button.set_halign(Gtk.Align.START)
-        add_button.connect("clicked", lambda *_args: add("", 1))
-        box.append(rows_box)
-        box.append(add_button)
-        return box
+    def _ui_rows(self, setting: Setting) -> Gtk.Widget:
+        """A list of names (folders, patterns): a line of text for each, and "Add row"."""
+        return self._rows_control(setting, TextRow("folder name" if setting.key.endswith("_roots") else "name or pattern"))
+
+    def _ui_rules(self, setting: Setting) -> Gtk.Widget:
+        """The folder rules: a name and a role for each row, in the order they are tried (the first that fits wins)."""
+        return self._rows_control(setting, RuleRow(setting.choices, choice_label, "folder name or pattern"), ordered=True)
+
+    def _ui_pairs(self, setting: Setting) -> Gtk.Widget:
+        """The TODO keywords: a keyword and a priority for each row."""
+        return self._rows_control(setting, PairRow("keyword"))
+
+    def _ui_explorer(self, panel: Panel) -> Gtk.Widget:
+        """The explorer of the project's folders. It is made once, when it is first shown, and kept for the pages after it."""
+        if self._explorer is None:
+            self._explorer = FolderExplorer(self._explorer_folders, self._folder_texts, self._set_texts, self._mode)
+        return self._explorer
+
+    def _ui_textstyle(self, panel: Panel) -> Gtk.Widget:
+        """The preview of a TODO style, beside the words "How it looks"; it follows the six settings of the style."""
+        preview = StylePreview(panel.sample)
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        line.set_margin_top(6)
+        line.set_margin_bottom(6)
+        caption = Gtk.Label(label=panel.label, xalign=0, hexpand=True)
+        line.append(caption)
+        line.append(preview)
+
+        def update() -> None:
+            colour, background, bold, italic, underline, strike = (self.model.get(key) for key in panel.members)
+            if not isinstance(colour, Failure) and not isinstance(background, Failure):
+                preview.show_style(colour, background, bool(bold), bool(italic), bool(underline), bool(strike))
+
+        update()
+        for key in panel.members:
+            self.follow(key, update)
+        return line
+
+    def _ui_folders(self, setting: Setting) -> Gtk.Widget:
+        return self._folders_control(setting)
 
     def _folders_control(self, setting: Setting) -> Gtk.Widget:
         """The attached folders as rows: the folder (dimmed when it does not exist), a button that removes it, and a button
@@ -304,9 +382,7 @@ class SettingsDialog(Gtk.Window):
             if not os.path.isdir(os.path.join(self.store.project_dir, folder)):
                 label.add_css_class(DIM_CSS)
                 label.set_tooltip_text("This folder does not exist: it is attached again once it does")
-            delete = Gtk.Button.new_from_icon_name("list-remove-symbolic")
-            delete.add_css_class("flat")
-            delete.set_tooltip_text("Remove this folder")
+            delete = icon_button("list-remove-symbolic", "Remove this folder")
             delete.connect("clicked", lambda _button: remove(number))
             line.append(label)
             line.append(delete)
@@ -377,12 +453,13 @@ class SettingsDialog(Gtk.Window):
         return {key: model_text(self.model, settings_module.SETTINGS_BY_KEY[key]) for key in folderconfig.KEYS}
 
     def _set_texts(self, values: Dict[str, str]) -> None:
-        """What the explorer writes: the new texts of some settings of the folders. A text field of the page that shows one follows."""
+        """What the explorer writes: the new texts of some settings of the folders. A list of the page that shows one follows."""
         for key, text in values.items():
-            self._changed(settings_module.SETTINGS_BY_KEY[key], text)
+            setting = settings_module.SETTINGS_BY_KEY[key]
+            self._changed(setting, text)
             row = self._rows.get(key)
-            if row is not None and isinstance(row[1], Gtk.Entry) and row[1].get_text() != text:
-                row[1].set_text(text)
+            if row is not None and isinstance(row[1], ListEditor):
+                row[1].set_rows(rows_of(setting, text))
 
     def _explorer_follows(self, key: str) -> None:
         """The explorer shows what the settings say: it follows a change of the settings of the folders, however it was made (typed,
@@ -405,6 +482,8 @@ class SettingsDialog(Gtk.Window):
         if setting.key in self._rows:
             self._update_reset(self._rows[setting.key])
         self._explorer_follows(setting.key)
+        for follower in list(self._followers.get(setting.key, ())):
+            follower()
 
     def _reset(self, key: str) -> None:
         setting = settings_module.SETTINGS_BY_KEY[key]
@@ -432,3 +511,14 @@ class SettingsDialog(Gtk.Window):
     def _save_and_close(self) -> None:
         self.save()
         self.destroy()
+
+
+for _name, _build, _wide in (
+        ("switch", SettingsDialog._ui_switch, False), ("check", SettingsDialog._ui_check, False),
+        ("spin", SettingsDialog._ui_spin, False), ("dropdown", SettingsDialog._ui_dropdown, False),
+        ("segmented", SettingsDialog._ui_segmented, False), ("colour", SettingsDialog._ui_colour, False),
+        ("entry", SettingsDialog._ui_entry, False), ("rows", SettingsDialog._ui_rows, True),
+        ("rules", SettingsDialog._ui_rules, True), ("pairs", SettingsDialog._ui_pairs, True),
+        ("folders", SettingsDialog._ui_folders, True), ("explorer", SettingsDialog._ui_explorer, True),
+        ("textstyle", SettingsDialog._ui_textstyle, True)):
+    register_ui(_name, _build, _wide)  # type: ignore[arg-type]

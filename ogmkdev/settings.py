@@ -11,9 +11,15 @@ directories (the nearest wins, as in EditorConfig). Writing a value equal to the
 key, so the value is inherited again.
 
 The settings dialog edits a model of the OtherSettings library (ogmkdev.othersettings): one provider per
-setting, with the type the setting has (a checkbox, a number, a choice, a text line). The categories of the
+setting, with the type the setting has (a checkbox, a number, a choice, a text line, rows). The categories of the
 dialog are the ``group`` paths of the schema: "Diagnostics / PHP" is a category inside "Diagnostics", and a
 path may be as deep as needed.
+
+How a setting is shown is its UI reference (``Setting.ui``, see ``ui_of``): a switch, buttons side by side, a drop-down, rows with
+"Add row" and the like. A setting that names none gets the one that fits its kind and its choices. A ``Panel`` is a part of a
+category that is no setting and holds no value (the explorer of the project folders, the preview of a TODO style): it has a UI
+reference too, and it is shown above the settings of its category. The dialog (``ogmkdev/frame/settings_dialog.py``) knows the UI
+references by name, and a new one is registered there; this module knows no GTK.
 """
 
 from __future__ import annotations
@@ -28,7 +34,8 @@ from .languages import LANGUAGES
 from .outcome import Failure, failed
 from .todos import STYLED_KEYWORDS, mark_kind
 from .othersettings import (BooleanCheckboxProvider, ColorPickerProvider, NumberInputProvider, PairsProvider,
-                            Pairs, PreStoredSettings, SettingProvider, SettingsTyp, StringLineProvider)
+                            Pairs, PreStoredSettings, SettingProvider, SettingsTyp, StringLineProvider,
+                            StringListProvider)
 
 PHP_VERSIONS = tuple(LANGUAGES["php"].dialects)
 SEVERITIES = ("error", "warning", "hint", "off")
@@ -43,15 +50,49 @@ class Setting:
     key: str
     label: str
     group: str                      # the category path, parts separated by "/": "Diagnostics / PHP"
-    kind: str                       # choice | int | bool | text | color | pairs | folders
-    default: str
-    choices: Tuple[str, ...] = ()
+    kind: str                       # choice | int | bool | text | color | pairs | folders | list | rules
+    default: str                    # the text the file holds: a list of texts is "a,b", rules are "x=test; y=build"
+    choices: Tuple[str, ...] = ()   # of a choice; of rules: the roles a rule can give
     section: str = "*"              # the EditorConfig section the value is written to
     scopes: Tuple[str, ...] = ("global", "project")  # the settings dialogs that edit the setting
+    ui: str = ""                    # the UI reference: how the dialog shows it; empty: the one that fits the kind (ui_of)
 
     @property
     def category(self) -> Tuple[str, ...]:
         return tuple(part.strip() for part in self.group.split(CATEGORY_SEPARATOR) if part.strip())
+
+
+@dataclass(frozen=True)
+class Panel:
+    """A part of a category that is no setting: it has no value, only a UI reference. It shows or edits settings: the explorer of
+    the project folders edits the folder lists, the rules and the ignored names; the preview of a TODO style shows what its six
+    settings (``members``) make. The dialog shows the panels of a category above the settings of that category."""
+
+    key: str
+    label: str
+    group: str
+    ui: str
+    members: Tuple[str, ...] = ()   # the keys of the settings it shows or edits
+    scopes: Tuple[str, ...] = ("global", "project")
+    sample: str = ""                # the text a preview shows (the TODO keyword of a style)
+
+    @property
+    def category(self) -> Tuple[str, ...]:
+        return tuple(part.strip() for part in self.group.split(CATEGORY_SEPARATOR) if part.strip())
+
+
+# What a rule of the folder rules can give (the roles of the project explorer, and "none"); ``choice_label`` words them.
+RULE_ROLES = ("source", "test", "build", "artifacts", "assets", "none")
+# The words of choices that are no words as they are (what the buttons and the drop-downs of the dialog show).
+CHOICE_LABELS = {"lf": "LF", "crlf": "CRLF", "cr": "CR", "utf-8": "UTF-8", "utf-8-bom": "UTF-8 BOM", "latin1": "Latin-1",
+                 "space": "Spaces", "tab": "Tabs", "none": "No role"}
+ON_OFF = ("on", "off")
+SEGMENT_CHOICES, SEGMENT_WIDTH = 4, 10  # up to this many choices, none longer than this, are buttons side by side
+
+
+def choice_label(choice: str) -> str:
+    """The words a choice has in the dialog: ``crlf`` is CRLF, ``warning`` is Warning."""
+    return CHOICE_LABELS.get(choice, choice[:1].upper() + choice[1:])
 
 
 # The TODO styles: the standard one (of the keywords without a style of their own) and one for each keyword of
@@ -120,22 +161,22 @@ SCHEMA: Tuple[Setting, ...] = (
     Setting("ogmkdev_dialect", "PHP version", "Languages / PHP", "choice", "8.6", PHP_VERSIONS, section="*.php"),
     Setting("ogmkdev_markup_inspection", "XML and HTML inspection: structure, selectors, id and file references "
             "(never in PHP files)", "Languages / Markup", "choice", "on", ("on", "off")),
-    Setting("ogmkdev_source_roots", "Source folders (comma separated; empty: src, source, app, lib, include)",
-            "File Tree / Folders", "text", ""),
-    Setting("ogmkdev_test_roots", "Test folders (comma separated)", "File Tree / Folders", "text", "tests,test,spec"),
-    Setting("ogmkdev_build_roots", "Build folders (coloured as build)", "File Tree / Folders", "text",
+    Setting("ogmkdev_source_roots", "Source folders (none listed: src, source, app, lib and include are source folders)",
+            "File Tree / Folders", "list", ""),
+    Setting("ogmkdev_test_roots", "Test folders", "File Tree / Folders", "list", "tests,test,spec"),
+    Setting("ogmkdev_build_roots", "Build folders (coloured as build)", "File Tree / Folders", "list",
             "build,dist,out,target,bin,obj"),
-    Setting("ogmkdev_artifact_roots", "Artifact folders (coloured as artifacts)", "File Tree / Folders", "text",
+    Setting("ogmkdev_artifact_roots", "Artifact folders (coloured as artifacts)", "File Tree / Folders", "list",
             "artifacts,coverage,reports,logs"),
-    Setting("ogmkdev_asset_roots", "Asset folders (coloured as assets)", "File Tree / Folders", "text",
+    Setting("ogmkdev_asset_roots", "Asset folders (coloured as assets)", "File Tree / Folders", "list",
             "assets,static,public,resources,images,fonts"),
-    Setting("ogmkdev_folder_rules", "Folder rules, the first match wins: NAME=ROLE pairs separated by ';' (ROLE: test, "
-            "source, build, artifacts, assets or none; NAME may use * and ?, e.g. *_api=build; ui_*=assets; tests=none)",
-            "File Tree / Rules", "text", ""),
+    Setting("ogmkdev_folder_rules", "Folder rules: the first row that fits a folder gives it its role (a name may use * and "
+            "?, like *_api or ui_*; a rule counts for everything below the folder too)",
+            "File Tree / Rules", "rules", "", RULE_ROLES),
     Setting(ATTACHED_KEY, "Attached folders, relative to the project (File > Add Folder adds one)",
             "File Tree / Folders", "folders", "", scopes=("project",)),
-    Setting("ogmkdev_exclude", "Ignored folders (not in the tree, not indexed, not searched)", "File Tree / Ignored",
-            "text", ".git,node_modules,__pycache__,vendor,.idea,*.iml"),
+    Setting("ogmkdev_exclude", "Ignored folders and files (not in the tree, not indexed, not searched; a name may use * "
+            "and ?)", "File Tree / Ignored", "list", ".git,node_modules,__pycache__,vendor,.idea,*.iml"),
     Setting("ogmkdev_git_colors", "Git status colours in the tree and the Git panel", "File Tree / Git", "choice", "on",
             ("on", "off")),
     Setting("ogmkdev_diagnostics", "Error hinting", "Diagnostics / Problems", "choice", "on", ("on", "off")),
@@ -171,10 +212,57 @@ SCHEMA: Tuple[Setting, ...] = (
             "Diagnostics / Style", "choice", "warning", SEVERITIES),
     Setting("ogmkdev_diagnostic_final_newline", "No newline at the end of the file (insert_final_newline)",
             "Diagnostics / Style", "choice", "hint", SEVERITIES),
-    Setting("ogmkdev_todo_keywords", "TODO keywords in comments with priorities (FIXME:1,TODO:3)", "TODO", "pairs",
-            "FIXME:1,XXX:2,HACK:2,TODO:3,NOTE:5"),
+    Setting("ogmkdev_todo_keywords", "TODO keywords in comments, each with a priority (1 is the most urgent)", "TODO",
+            "pairs", "FIXME:1,XXX:2,HACK:2,TODO:3,NOTE:5"),
 )
 SETTINGS_BY_KEY: Dict[str, Setting] = {s.key: s for s in SCHEMA}
+
+_STYLE_MEMBERS = ("color_text", "color_background", "bold", "italic", "underline", "strike_through")
+# The panels, in the order they are shown above the settings of their category. A panel stands before the first setting of its
+# own group, or of a group below it: the explorer of the project folders is the top of File Tree.
+PANELS: Tuple[Panel, ...] = (
+    Panel("ogmkdev_file_tree", "The folders of the project: choose a folder, then what it is", "File Tree", "explorer",
+          members=("ogmkdev_source_roots", "ogmkdev_test_roots", "ogmkdev_build_roots", "ogmkdev_artifact_roots",
+                   "ogmkdev_asset_roots", "ogmkdev_folder_rules", "ogmkdev_exclude", ATTACHED_KEY),
+          scopes=("project",)),
+    *(Panel(todo_style_prefix(keyword) + "preview", "How it looks", f"Colors / TODO / {keyword or 'Other keywords'}",
+            "textstyle", members=tuple(todo_style_prefix(keyword) + name for name in _STYLE_MEMBERS),
+            sample=keyword or "BUG")
+      for keyword in ("",) + STYLED_KEYWORDS),
+)
+PANELS_BY_KEY: Dict[str, Panel] = {p.key: p for p in PANELS}
+
+
+# The SettingsTyp each kind of setting has in the model (what its provider is).
+TYP_OF_KIND = {"bool": SettingsTyp.CHECKBOX, "int": SettingsTyp.INPUT_NUMBER, "color": SettingsTyp.COLOR,
+               "pairs": SettingsTyp.PAIRS, "choice": SettingsTyp.SELECT, "list": SettingsTyp.LIST,
+               "rules": SettingsTyp.LIST, "text": SettingsTyp.TEXT_LINE, "folders": SettingsTyp.TEXT_LINE}
+# The UI reference of a SettingsTyp: how the dialog shows a setting of that type when the setting names no other.
+UI_OF_TYP = {SettingsTyp.CHECKBOX: "switch", SettingsTyp.INPUT_NUMBER: "spin", SettingsTyp.COLOR: "colour",
+             SettingsTyp.PAIRS: "pairs", SettingsTyp.LIST: "rows", SettingsTyp.TEXT_LINE: "entry",
+             SettingsTyp.SELECT: "dropdown"}
+
+
+def typ_of(setting: Setting) -> SettingsTyp:
+    """The SettingsTyp of a setting: what its provider in the model is, and so what values it takes and how it is shown."""
+    return TYP_OF_KIND.get(setting.kind, SettingsTyp.TEXT_LINE)
+
+
+def ui_of(setting: Setting) -> str:
+    """The UI reference of a setting: the one it names, or the one its SettingsTyp has. A choice that is on or off is a switch,
+    a few short choices are buttons side by side, the rest a drop-down; the rules are rows of a name and a role, and the attached
+    folders rows of a folder (both are a list or a text as the model has it, shown their own way)."""
+    if setting.ui:
+        return setting.ui
+    typ = typ_of(setting)
+    if typ is SettingsTyp.SELECT:
+        if tuple(setting.choices) == ON_OFF:
+            return "switch"
+        short = all(len(choice_label(choice)) <= SEGMENT_WIDTH for choice in setting.choices)
+        return "segmented" if 2 <= len(setting.choices) <= SEGMENT_CHOICES and short else "dropdown"
+    if setting.kind in ("rules", "folders"):
+        return setting.kind
+    return UI_OF_TYP.get(typ, "entry")
 
 
 def default_global_path() -> str:
@@ -258,10 +346,31 @@ def groups(schema: Sequence[Setting] = SCHEMA):
     return list(result.items())
 
 
-def in_category(setting: Setting, path: str) -> bool:
-    """Whether the setting lies in the category ``path`` ("Diagnostics", or "Diagnostics / PHP") or below it."""
+def in_category(setting: Union[Setting, Panel], path: str) -> bool:
+    """Whether the setting (or the panel) lies in the category ``path`` ("Diagnostics", or "Diagnostics / PHP") or below it."""
     wanted = tuple(part.strip() for part in path.split(CATEGORY_SEPARATOR) if part.strip())
     return setting.category[:len(wanted)] == wanted
+
+
+def panels_in(path: str, scope: str, panels: Sequence[Panel] = PANELS) -> List[Panel]:
+    """The panels the page of the category ``path`` shows in the dialog of the scope, in their order."""
+    return [panel for panel in panels if in_category(panel, path) and scope in panel.scopes]
+
+
+def page_order(shown: Sequence[Setting], panels: Sequence[Panel]) -> List[Union[Setting, Panel]]:
+    """What a page shows, top to bottom: the settings in their order, and each panel before the first setting of its own group
+    or of a group below it (above all of them when no setting is of its group)."""
+    items: List[Union[Setting, Panel]] = list(shown)
+    above = 0  # the panels without a setting of their group stand above everything, in their order
+    for panel in panels:
+        spot = next((index for index, setting in enumerate(items)
+                     if isinstance(setting, Setting) and in_category(setting, panel.group)), None)
+        if spot is None:
+            items.insert(above, panel)
+            above += 1
+        else:
+            items.insert(spot, panel)
+    return items
 
 
 def category_tree(schema: Sequence[Setting] = SCHEMA) -> List[Dict[str, Any]]:
@@ -298,7 +407,8 @@ def search(query: str, schema: Sequence[Setting] = SCHEMA) -> List[Setting]:
     return found
 
 
-Value = Union[bool, int, str, Pairs]
+Value = Union[bool, int, str, Pairs, List[str]]
+ROW_KINDS = ("list", "rules")  # the kinds whose value is a list of texts: the model holds them as rows
 
 
 def default_value(setting: Setting) -> Value:
@@ -310,7 +420,26 @@ def default_value(setting: Setting) -> Value:
     if setting.kind == "pairs":
         parsed = parse_pairs(setting.key, setting.default)
         return parsed if not isinstance(parsed, Failure) else []
+    if setting.kind in ROW_KINDS:
+        return rows_of(setting, setting.default)
     return setting.default
+
+
+def rows_of(setting: Setting, text: str) -> List[str]:
+    """The rows a text has for a setting that is shown as rows, blank ones dropped: "tests, test" is two rows, the rules
+    "web=assets; tests=none" are two (they are separated by ';', everything else by ','), and "FIXME:1,TODO:3" are two rows of
+    the pairs. A row that holds the separator itself cannot be written in this form."""
+    separator = ";" if setting.kind == "rules" else ","
+    return [item.strip() for item in text.split(separator) if item.strip()]
+
+
+def text_of_rows(setting: Setting, rows: Sequence[str]) -> str:
+    """The rows as the EditorConfig file keeps them (the inverse of ``rows_of``): blank rows are dropped, and a row is
+    stripped. Rules are joined with "; ", the attached folders with ", ", the rest with ","."""
+    items = [row.strip() for row in rows if row.strip()]
+    if setting.kind == "rules":
+        return "; ".join(items)
+    return (", " if setting.kind == "folders" else ",").join(items)
 
 
 def parse_pairs(key: str, text: str) -> Union[Pairs, Failure]:
@@ -370,6 +499,8 @@ def parse_value(setting: Setting, text: str) -> Union[Value, Failure]:
         return failed(f"{setting.key}: expected a colour such as #3FB950, got {text!r}")
     if setting.kind == "pairs":
         return parse_pairs(setting.key, text)
+    if setting.kind in ROW_KINDS:
+        return rows_of(setting, text)
     return text
 
 
@@ -389,6 +520,8 @@ def text_value(setting: Setting, value: Value) -> str:
         return str(value)
     if setting.kind == "pairs" and isinstance(value, list):
         return pairs_text(value)
+    if setting.kind in ROW_KINDS and isinstance(value, list) and all(isinstance(row, str) for row in value):
+        return text_of_rows(setting, value)
     if isinstance(value, str):
         return value
     return setting.default  # a value of another type than its setting: the default stands in for it
@@ -405,6 +538,8 @@ def provider_for(setting: Setting, text: str) -> SettingProvider:
         return ColorPickerProvider(value)
     if setting.kind == "pairs" and isinstance(value, list):
         return PairsProvider(value)
+    if setting.kind in ROW_KINDS and isinstance(value, list):
+        return StringListProvider([str(row) for row in value])
     if setting.kind == "choice" and isinstance(value, str):
         return SettingProvider(value, SettingsTyp.SELECT)
     if isinstance(value, str):
@@ -436,6 +571,9 @@ def set_model_text(model: PreStoredSettings, setting: Setting, text: str) -> Uni
     if setting.kind == "pairs" and isinstance(parsed, list):
         stored_pairs = model.set_pairs(setting.key, parsed)
         return stored_pairs if isinstance(stored_pairs, Failure) else parsed
+    if setting.kind in ROW_KINDS and isinstance(parsed, list):
+        stored_rows = model.set_list(setting.key, [str(row) for row in parsed])
+        return stored_rows if isinstance(stored_rows, Failure) else parsed
     if setting.kind in ("choice", "text", "folders") and isinstance(parsed, str):
         model.set_string(setting.key, parsed)
         return parsed

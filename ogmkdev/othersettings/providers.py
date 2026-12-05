@@ -63,7 +63,7 @@ class StringLineProvider(SettingProvider[str]):
 
 
 class StringListProvider(SettingProvider[List[str]]):
-    """A list of texts. As in the Java version, an empty list fits no LIST type, so it is refused."""
+    """A list of texts, shown as rows. An empty list is a value too (the Java version refused it): a setting may list nothing."""
 
     def __init__(self, default_data: List[str]) -> None:
         super().__init__(default_data, SettingsTyp.LIST)

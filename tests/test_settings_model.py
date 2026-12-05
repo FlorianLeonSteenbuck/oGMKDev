@@ -1,11 +1,16 @@
-"""The settings model: the category tree, the search, the typed values, the colours and the pairs. A text that is not a
-valid value comes back as a Failure, a return value. It leaves the model as it was, and nothing is raised for it."""
+"""The settings model: the category tree, the search, the typed values, the colours, the pairs and the lists, and how each
+setting is shown (its UI reference). A text that is not a valid value comes back as a Failure, a return value. It leaves the model as
+it was, and nothing is raised for it."""
 
 import unittest
+from dataclasses import replace
 
+from ogmkdev import folderconfig
 from ogmkdev import settings as S
-from ogmkdev.othersettings import ColorPickerProvider, PairsProvider, PreStoredSettings
+from ogmkdev.othersettings import (ColorPickerProvider, PairsProvider, PreStoredSettings, SettingsTyp,
+                                   StringLineProvider, StringListProvider)
 from ogmkdev.outcome import Failure, failed, then
+from ogmkdev.todos import STYLED_KEYWORDS
 
 
 class FailureTests(unittest.TestCase):
@@ -144,6 +149,201 @@ class ModelTests(unittest.TestCase):
 
     def test_the_text_of_a_value_of_another_type_is_the_default(self):
         self.assertEqual(S.text_value(S.SETTINGS_BY_KEY["indent_size"], ["x"]), "4")
+
+
+def setting_of(kind, default="", choices=(), **more):
+    """A setting of the kind, for the tests that need one the schema does not have."""
+    return S.Setting("k", "A setting", "Group", kind, default, tuple(choices), **more)
+
+
+class RowsTests(unittest.TestCase):
+    """A setting that is a list: the text of the file and the rows the dialog shows are the same value."""
+
+    def test_a_text_is_split_into_rows_and_the_rows_make_the_text(self):
+        names = S.SETTINGS_BY_KEY["ogmkdev_test_roots"]
+        self.assertEqual(S.rows_of(names, "tests, test ,spec"), ["tests", "test", "spec"])
+        self.assertEqual(S.text_of_rows(names, ["tests", " test ", "", "spec"]), "tests,test,spec")
+        self.assertEqual(S.rows_of(names, ""), [])
+        self.assertEqual(S.rows_of(names, " , ,"), [], "blank rows are no rows")
+        self.assertEqual(S.text_of_rows(names, []), "")
+        self.assertEqual(S.text_of_rows(names, ["", "  "]), "")
+
+    def test_the_rules_are_separated_by_semicolons_so_a_name_keeps_its_comma(self):
+        rules = S.SETTINGS_BY_KEY["ogmkdev_folder_rules"]
+        self.assertEqual(S.rows_of(rules, "web=assets; docs=none;*_api=build"), ["web=assets", "docs=none", "*_api=build"])
+        self.assertEqual(S.rows_of(rules, "a,b=test; c=build"), ["a,b=test", "c=build"])
+        self.assertEqual(S.text_of_rows(rules, ["web=assets", "docs=none"]), "web=assets; docs=none")
+
+    def test_the_attached_folders_and_the_keywords_are_rows_too(self):
+        attached = S.SETTINGS_BY_KEY[S.ATTACHED_KEY]
+        self.assertEqual(S.rows_of(attached, "../lib, /opt/shared"), ["../lib", "/opt/shared"])
+        self.assertEqual(S.text_of_rows(attached, ["../lib", "/opt/shared"]), "../lib, /opt/shared")
+        keywords = S.SETTINGS_BY_KEY["ogmkdev_todo_keywords"]
+        self.assertEqual(S.rows_of(keywords, "FIXME:1,TODO:3"), ["FIXME:1", "TODO:3"])
+        self.assertEqual(S.text_of_rows(keywords, ["FIXME:1", "TODO:3"]), "FIXME:1,TODO:3")
+
+    def test_a_list_is_parsed_formatted_and_defaulted_as_its_rows(self):
+        names = S.SETTINGS_BY_KEY["ogmkdev_test_roots"]
+        self.assertEqual(S.parse_value(names, "a, b"), ["a", "b"])
+        self.assertEqual(S.parse_value(names, ""), [])
+        self.assertEqual(S.text_value(names, ["a", "b"]), "a,b")
+        self.assertEqual(S.default_value(names), ["tests", "test", "spec"])
+        self.assertEqual(S.default_value(S.SETTINGS_BY_KEY["ogmkdev_source_roots"]), [])
+        self.assertEqual(S.typed_value(names, "x"), ["x"])
+
+    def test_the_model_holds_a_list_with_its_list_provider_and_an_empty_one_too(self):
+        model = S.build_model({"ogmkdev_exclude": "", "ogmkdev_test_roots": "e2e, unit"})
+        providers = model.get_setting_providers()
+        self.assertIsInstance(providers["ogmkdev_exclude"], StringListProvider)
+        self.assertEqual(model.get_list("ogmkdev_exclude"), [], "a list that holds nothing is a value")
+        self.assertEqual(model.get_list("ogmkdev_test_roots"), ["e2e", "unit"])
+        self.assertEqual(S.model_text(model, S.SETTINGS_BY_KEY["ogmkdev_exclude"]), "")
+        self.assertEqual(S.model_text(model, S.SETTINGS_BY_KEY["ogmkdev_test_roots"]), "e2e,unit")
+
+    def test_a_text_put_into_the_model_becomes_its_rows(self):
+        model = S.build_model({})
+        names = S.SETTINGS_BY_KEY["ogmkdev_test_roots"]
+        self.assertEqual(S.set_model_text(model, names, "spec, , e2e"), ["spec", "e2e"])
+        self.assertEqual(model.get_list("ogmkdev_test_roots"), ["spec", "e2e"])
+        self.assertEqual(S.set_model_text(model, names, ""), [])
+        self.assertEqual(S.model_text(model, names), "")
+
+    def test_the_rules_are_held_as_a_list_too(self):
+        model = S.build_model({"ogmkdev_folder_rules": "web=assets; docs=none"})
+        rules = S.SETTINGS_BY_KEY["ogmkdev_folder_rules"]
+        self.assertEqual(model.get_list("ogmkdev_folder_rules"), ["web=assets", "docs=none"])
+        self.assertEqual(S.set_model_text(model, rules, "web=build"), ["web=build"])
+        self.assertEqual(S.model_text(model, rules), "web=build")
+
+    def test_a_value_that_is_no_list_stands_in_as_the_default_text(self):
+        names = S.SETTINGS_BY_KEY["ogmkdev_test_roots"]
+        self.assertEqual(S.text_value(names, 3), names.default)
+        self.assertEqual(S.text_value(names, ["a", 1]), names.default)
+
+
+class UiReferenceTests(unittest.TestCase):
+    """How a setting is shown is its UI reference: the one it names, or the one that fits its type and its choices."""
+
+    @staticmethod
+    def ui(key):
+        return S.ui_of(S.SETTINGS_BY_KEY[key])
+
+    def test_a_kind_has_the_reference_that_fits_it(self):
+        self.assertEqual(self.ui("indent_size"), "spin")
+        self.assertEqual(self.ui("trim_trailing_whitespace"), "switch")
+        self.assertEqual(self.ui("ogmkdev_change_color_added"), "colour")
+        self.assertEqual(self.ui("ogmkdev_todo_keywords"), "pairs")
+        self.assertEqual(self.ui("ogmkdev_exclude"), "rows")
+        self.assertEqual(self.ui("ogmkdev_test_roots"), "rows")
+        self.assertEqual(self.ui("ogmkdev_folder_rules"), "rules")
+        self.assertEqual(self.ui(S.ATTACHED_KEY), "folders")
+        self.assertEqual(S.ui_of(setting_of("text")), "entry")
+
+    def test_a_choice_is_a_switch_buttons_or_a_drop_down_by_what_it_offers(self):
+        self.assertEqual(self.ui("ogmkdev_cursor_blink"), "switch", "on or off")
+        self.assertEqual(self.ui("ogmkdev_cursor_style"), "segmented", "three short words")
+        self.assertEqual(self.ui("indent_style"), "segmented")
+        self.assertEqual(self.ui("end_of_line"), "segmented")
+        self.assertEqual(self.ui("charset"), "segmented", "UTF-8 BOM is short enough")
+        self.assertEqual(self.ui("ogmkdev_diagnostic_php_function"), "segmented", "the four severities")
+        self.assertGreater(len(S.PHP_VERSIONS), S.SEGMENT_CHOICES)
+        self.assertEqual(self.ui("ogmkdev_dialect"), "dropdown", "too many for buttons")
+
+    def test_the_buttons_need_two_to_four_short_choices(self):
+        def reference(*choices):
+            return S.ui_of(setting_of("choice", choices[0], choices))
+
+        self.assertEqual(reference("a", "b"), "segmented")
+        self.assertEqual(reference("a", "b", "c", "d"), "segmented")
+        self.assertEqual(reference("a", "b", "c", "d", "e"), "dropdown", "more than four")
+        self.assertEqual(reference("a"), "dropdown", "one choice is nothing to press")
+        self.assertEqual(reference("a", "a-choice-too-long"), "dropdown", "words too wide for a button")
+        self.assertEqual(reference("on", "off"), "switch")
+
+    def test_a_setting_that_names_a_reference_has_it(self):
+        flag = setting_of("bool", "true", ui="check")
+        self.assertEqual(S.ui_of(flag), "check")
+        self.assertEqual(S.ui_of(replace(flag, ui="")), "switch")
+        self.assertEqual(S.ui_of(setting_of("int", "3", ui="dial")), "dial", "the name is the dialog's to know, not the model's")
+
+    def test_the_type_of_a_setting_is_the_type_of_its_provider(self):
+        providers = S.build_model({}).get_setting_providers()
+        for setting in S.SCHEMA:
+            self.assertIs(S.typ_of(setting), providers[setting.key].typ, setting.key)
+        self.assertIs(S.typ_of(S.SETTINGS_BY_KEY["ogmkdev_exclude"]), SettingsTyp.LIST)
+        self.assertIs(S.typ_of(S.SETTINGS_BY_KEY["ogmkdev_folder_rules"]), SettingsTyp.LIST)
+        self.assertIs(S.typ_of(S.SETTINGS_BY_KEY[S.ATTACHED_KEY]), SettingsTyp.TEXT_LINE)
+        self.assertIsInstance(providers[S.ATTACHED_KEY], StringLineProvider)
+
+    def test_every_kind_of_the_schema_has_a_type_and_every_type_a_reference(self):
+        for setting in S.SCHEMA:
+            self.assertIn(setting.kind, S.TYP_OF_KIND, setting.key)
+        for typ in set(S.TYP_OF_KIND.values()):
+            self.assertIn(typ, S.UI_OF_TYP, typ.name)
+
+    def test_the_words_of_a_choice_are_worded(self):
+        self.assertEqual(S.choice_label("crlf"), "CRLF")
+        self.assertEqual(S.choice_label("utf-8-bom"), "UTF-8 BOM")
+        self.assertEqual(S.choice_label("space"), "Spaces")
+        self.assertEqual(S.choice_label("none"), "No role")
+        self.assertEqual(S.choice_label("warning"), "Warning", "the first letter in capitals")
+        self.assertEqual(S.choice_label(""), "")
+
+    def test_the_roles_of_a_rule_are_those_of_the_explorer_and_none(self):
+        self.assertEqual(S.RULE_ROLES, folderconfig.ROLE_ORDER + ("none",))
+        self.assertEqual(S.SETTINGS_BY_KEY["ogmkdev_folder_rules"].choices, S.RULE_ROLES)
+
+
+class PanelTests(unittest.TestCase):
+    """A panel is a part of a category that is no setting: it holds no value, and shows or edits settings."""
+
+    def test_the_explorer_is_the_top_of_file_tree_in_the_project_settings_only(self):
+        found = S.panels_in("File Tree", "project")
+        self.assertEqual([panel.key for panel in found], ["ogmkdev_file_tree"])
+        self.assertEqual(found[0].ui, "explorer")
+        self.assertEqual(S.panels_in("File Tree", "global"), [])
+        self.assertEqual(S.panels_in("File Tree / Folders", "project"), [], "a page below File Tree is not its top")
+        self.assertEqual(S.panels_in("Editor", "project"), [])
+
+    def test_the_explorer_edits_the_folder_settings_and_the_attached_folders(self):
+        explorer = S.PANELS_BY_KEY["ogmkdev_file_tree"]
+        self.assertEqual(set(explorer.members), set(folderconfig.KEYS) | {S.ATTACHED_KEY})
+
+    def test_a_style_preview_stands_in_the_category_of_its_keyword(self):
+        found = S.panels_in("Colors / TODO / FIXME", "global")
+        self.assertEqual([panel.key for panel in found], ["ogmkdev_todo_fixme_preview"])
+        panel = found[0]
+        self.assertEqual((panel.ui, panel.sample), ("textstyle", "FIXME"))
+        self.assertEqual(panel.members, tuple("ogmkdev_todo_fixme_" + name for name in (
+            "color_text", "color_background", "bold", "italic", "underline", "strike_through")))
+        self.assertEqual(len(S.panels_in("Colors / TODO", "global")), 1 + len(STYLED_KEYWORDS))
+        other = S.panels_in("Colors / TODO / Other keywords", "global")[0]
+        self.assertEqual(other.sample, "BUG", "the keywords without a style of their own look like this one")
+
+    def test_every_member_of_a_panel_is_a_setting_of_the_schema_and_a_panel_is_no_setting(self):
+        for panel in S.PANELS:
+            for key in panel.members:
+                self.assertIn(key, S.SETTINGS_BY_KEY, (panel.key, key))
+        self.assertFalse({panel.key for panel in S.PANELS} & set(S.SETTINGS_BY_KEY))
+        self.assertEqual(set(S.PANELS_BY_KEY), {panel.key for panel in S.PANELS})
+
+    def test_a_panel_stands_before_the_first_setting_of_its_group(self):
+        shown = [S.SETTINGS_BY_KEY[key] for key in ("ogmkdev_todo_fixme_color_text", "ogmkdev_todo_fixme_bold")]
+        panel = S.PANELS_BY_KEY["ogmkdev_todo_fixme_preview"]
+        self.assertEqual(S.page_order(shown, [panel]), [panel] + shown)
+
+    def test_the_explorer_stands_above_the_lists_of_the_folders_below_file_tree(self):
+        shown = [setting for setting in S.SCHEMA if S.in_category(setting, "File Tree")]
+        order = S.page_order(shown, S.panels_in("File Tree", "project"))
+        self.assertEqual(order[0].key, "ogmkdev_file_tree")
+        self.assertEqual([item.key for item in order[1:]], [setting.key for setting in shown])
+
+    def test_a_panel_without_a_setting_of_its_group_stands_on_top_in_its_order(self):
+        first, second = S.Panel("p", "P", "Nowhere", "explorer"), S.Panel("q", "Q", "Nowhere", "explorer")
+        shown = [S.SETTINGS_BY_KEY["indent_size"]]
+        self.assertEqual(S.page_order(shown, [first, second]), [first, second, shown[0]])
+        self.assertEqual(S.page_order([], [first]), [first])
+        self.assertEqual(S.page_order(shown, []), shown)
 
 
 if __name__ == "__main__":

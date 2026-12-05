@@ -113,6 +113,37 @@ class SettingsTests(IsolatedConfig):
             if setting.kind in ("choice", "int", "bool", "color"):
                 self.assertNotEqual("text", option_of(setting).kind, setting.key)
 
+    def test_a_list_of_the_schema_is_a_list_option_with_its_separator_and_the_ui_that_shows_it(self):
+        options = self.settings.options
+        names, rules, attached = (options.get(key) for key in (
+            "ogmkdev_test_roots", "ogmkdev_folder_rules", program_settings.ATTACHED_KEY))
+        self.assertEqual(("list", ",", "rows"), (names.kind, names.separator, names.ui))
+        self.assertEqual(("list", ";", "rules"), (rules.kind, rules.separator, rules.ui))
+        self.assertEqual(("list", "folders"), (attached.kind, attached.ui))
+        self.assertEqual("switch", options.get("ogmkdev_cursor_blink").ui)
+        self.assertEqual("segmented", options.get("ogmkdev_cursor_style").ui)
+        self.assertEqual("spin", options.get("indent_size").ui)
+
+    def test_a_list_is_put_as_its_text_and_read_as_its_rows(self):
+        self.assertEqual(["tests", "test", "spec"], self.settings.value("ogmkdev_test_roots"))
+        self.assertIsNone(self.settings.put("project", "ogmkdev_test_roots", "e2e,unit"))
+        self.assertEqual(["e2e", "unit"], self.settings.value("ogmkdev_test_roots"))
+        self.assertEqual("e2e,unit", self.settings.text("ogmkdev_test_roots"))
+        self.assertIsNone(self.settings.put("project", "ogmkdev_exclude", ""))
+        self.assertEqual([], self.settings.value("ogmkdev_exclude"), "a list that holds nothing is a value too")
+        self.assertIsNone(self.settings.put("project", "ogmkdev_folder_rules", "web=assets; docs=none"))
+        self.assertEqual(["web=assets", "docs=none"], self.settings.value("ogmkdev_folder_rules"))
+
+    def test_an_extension_names_the_ui_of_its_option(self):
+        self.assertNotIsInstance(self.settings.option("myext_level", "Level", "int", "3", group="My extension", ui="dial"),
+                                 Failure)
+        self.assertNotIsInstance(self.settings.option("myext_names", "Names", "list", "a,b", group="My extension"), Failure)
+        self.assertEqual("dial", self.settings.options.get("myext_level").ui)
+        extra = {setting.key: setting for setting in self.settings.schema()}
+        self.assertEqual("dial", program_settings.ui_of(extra["myext_level"]))
+        self.assertEqual("rows", program_settings.ui_of(extra["myext_names"]), "none named: the one of the kind")
+        self.assertEqual(["a", "b"], self.settings.value("myext_names"))
+
     def test_a_value_is_typed(self):
         self.assertIsInstance(self.settings.value("indent_size"), int)
         self.assertIsInstance(self.settings.value("insert_final_newline"), bool)

@@ -38,7 +38,9 @@ Screenshots (sample data in `samples/shop`):
 
 ![Problems panel with the diagnostics of the sample project](samples/shop/screenshots/problems.png)
 
-![The folders of the project in Settings > Project Settings... > File Tree: roles by colour, ignored folders struck through](samples/shop/screenshots/project-folders.png)
+![The folders of the project in Settings > Project Settings... > File Tree: roles by colour, ignored folders struck through, the folder lists as rows](samples/shop/screenshots/project-folders.png)
+
+![The controls of the settings dialog: rows with a role and buttons that move them, buttons side by side, switches, the preview of a TODO style](samples/shop/screenshots/settings-controls.png)
 
 Open items are listed at the end of this file.
 
@@ -333,6 +335,48 @@ ogmkdev_diagnostic_php_match = off        # per PHP feature: ogmkdev_diagnostic_
 ogmkdev_dialect = 8.6                     # PHP version of the files
 ```
 
+**How a setting is shown.** The dialogs (Settings > Preferences, Settings > Project Settings...) edit a model of the OtherSettings
+library (`ogmkdev/othersettings`, a Python port of the Java library of that name): one provider for each setting, and the provider's
+`SettingsTyp` says which values it takes and how it is shown. A setting names no control. It has a *UI reference*, the name of
+the control (`Setting.ui`; when it names none, `settings.ui_of` takes the one that fits its type and its choices), and the dialog
+(`ogmkdev/frame/settings_dialog.py`) knows the references by name. A text that holds a list ("tests,test,spec") is not edited as
+text: a list is rows, each with a button that removes it, and *Add row* below (Enter in a row opens the next one). The file keeps
+the same text as before, so nothing in an existing `.editorconfig` changes.
+
+| UI reference | Control | For |
+|---|---|---|
+| `switch` | a switch | a bool (`true`/`false`), and a choice that is `on` or `off` |
+| `segmented` | buttons side by side, one of them down | two to four short choices: cursor shape, indent style, line endings, charset, the severities |
+| `dropdown` | a drop-down | the other choices (the PHP version) |
+| `spin`, `colour` | a spin button, a colour button | a number, a colour |
+| `rows` | rows of a text, *Add row* | a list of names: the folder lists, the ignored names |
+| `rules` | rows of a name and a role, buttons that move a row up and down | the folder rules (the first row that fits wins, so the order counts) |
+| `pairs` | rows of a keyword and a priority | the TODO keywords |
+| `folders` | the attached folders, *Attach a folder...* | the folders attached to the project |
+| `check`, `entry` | a check box, a text line | a setting that names it; `entry` is the control of a plain text |
+
+![The same controls in the dark mode](samples/shop/screenshots/settings-controls-dark.png)
+
+A part of a page that is no setting is a **panel** (`settings.Panel`: no value, a UI reference and the settings it shows or edits):
+the explorer at the top of File Tree (project settings only), and above the six settings of each TODO style the preview *How it
+looks*, which follows them (`textstyle`). `settings.page_order` says where a panel stands; the model knows no GTK. In the model
+the list type is `SettingsTyp.LIST` (`StringListProvider`, `PreStoredSettings.set_list` and `get_list`). Unlike the Java library,
+an empty list is a value, because a project may ignore nothing.
+
+A new reference is a function that makes the control, registered by name. A setting that names it (an extension adds one with
+`manage.settings.option(..., ui="stars")`) is shown with it; a name nobody registered is shown the way the setting's type is:
+
+```python
+from ogmkdev.frame.settings_dialog import register_ui
+
+def stars(dialog, setting):                  # the setting (or the Panel) the control is for
+    ...                                      # dialog.text_of(setting): what the dialog holds, as the text of the file
+    return control                           # dialog.changed(setting, text): the person chose this text
+                                             # dialog.follow(key, update): call update when the setting `key` changes
+
+register_ui("stars", stars, wide=False)      # wide: below the label, as wide as the page (a list, the explorer)
+```
+
 **The folders of the project** are managed in Settings > Project Settings..., which opens on File Tree. At the top of that page is
 the explorer of the project's folders (`ogmkdev/frame/explorer.py`), so there is no folder manager of its own: the project folder
 and the folders attached to it as a tree, a folder's name in the colour of its role (the colours of the Files tool), the role in
@@ -349,13 +393,14 @@ Select a folder, then the buttons under the tree say what it is:
 
 The line under the buttons says what decides the folder ("web/css: assets, shown; rule 'web=assets', which applies to everything
 below web"). The check mark of a row shows or ignores it and keeps the role it has. Showing a folder that an entry like `vendor` hides
-shows every folder with that name, and a note says so. Everything is written to the settings the dialog holds, so the text fields
-below the explorer (the folder lists, the rules, the ignored folders) change with it and the explorer follows what is typed in
-them; nothing reaches the `.editorconfig` before Save. After Save the Files tool, the run list and the index are built again from
+shows every folder with that name, and a note says so. Everything is written to the settings the dialog holds, so the lists
+below the explorer (the folder lists, the rules, the ignored folders) change with it, and the explorer follows when a row of them is
+added, edited, moved or removed; nothing reaches the `.editorconfig` before Save. After Save the Files tool, the run list and the index are built again from
 the new settings, and an open file that is no longer shown hangs loose below Loose files. `ogmkdev/folderconfig.py` turns a click
 into the new texts of the settings (it knows no GTK), and `Workspace.decide` and `Workspace.excluded_by` say what decided.
 
-**Folder rules** (Settings > File Tree > Rules, `ogmkdev_folder_rules`): `NAME=ROLE` pairs separated by `;`, for example
+**Folder rules** (Settings > File Tree > Rules, `ogmkdev_folder_rules`): in the dialog a rule is a row, a name and a role to choose,
+with buttons that move it up and down; in the file they are `NAME=ROLE` pairs separated by `;`, for example
 `*_api=build; ui_*=assets; tests=none`. NAME is matched against the folder's path and against its name, with `*` and `?`.
 ROLE is `test`, `source`, `build`, `artifacts`, `assets` or `none`. A rule applies to the folder it names and to everything below
 it: the folder's own rule is looked at first, then the rule of the folder above, and so on. At one folder the first matching rule of
@@ -498,6 +543,9 @@ default, `${name}` without a default stays as written, and `$0` is where the cur
 | `ogmkdev/icons/ogmkdev/` | the icon theme of the frame: symbolic SVGs, drawn by `tools/make_icons.py`; `ogmkdev/frame/icons.py` installs it |
 | `ogmkdev/kit/` | the kits: separate APIs (widgets, windows, dialogs, storage, settings, menus, interact, channels), standard library only, no kit uses another kit, nothing is an event (`tests/test_kit_rules.py` keeps these rules) |
 | `ogmkdev/manage/` | only the facades that hold the kits together (Widgets, Windows, Dialogs, Storage, Settings), the service manager and `Manage`, which the frame makes once; no GTK |
+| `ogmkdev/settings.py` | the settings schema (key, label, category, kind, default, UI reference), the panels, and how a text becomes a typed value; no GTK |
+| `ogmkdev/othersettings/` | OtherSettings, ported from the Java library: typed providers (`SettingsTyp`), the settings that hold them |
+| `ogmkdev/frame/settings_dialog.py`, `setting_controls.py` | the settings dialog and the UI references it knows (`register_ui`); the list as rows, the buttons side by side and the style preview |
 | `ogmkdev/document.py` | document model (text, settings, language, diagnostics), no GUI |
 | `ogmkdev/highlight.py` | highlighting spans from our own tokenizers, tag styles |
 | `ogmkdev/baredown.py` | BareDown parser, tokenizer, HTML renderer |
