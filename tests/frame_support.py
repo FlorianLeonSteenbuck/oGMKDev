@@ -44,6 +44,28 @@ def pump_until(predicate, timeout=30.0) -> bool:
     return False
 
 
+def isolate_user_folders(case: unittest.TestCase) -> None:
+    """Gives a test its own data, cache and configuration folders for as long as it runs. A frame writes its local history, its index
+    cache, its global settings, the layout of its tools and the places of its windows there: that never touches the user's."""
+    saved = {name: os.environ.get(name) for name in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME")}
+    folders = []
+    for name in saved:
+        folder = tempfile.TemporaryDirectory()
+        folders.append(folder)
+        os.environ[name] = folder.name
+
+    def restore() -> None:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        for folder in folders:
+            folder.cleanup()
+
+    case.addCleanup(restore)
+
+
 def write(root, rel, text):
     path = os.path.join(root, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)

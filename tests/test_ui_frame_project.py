@@ -9,6 +9,8 @@ import tempfile
 import time
 import unittest
 
+from tests.frame_support import isolate_user_folders
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 try:
@@ -46,6 +48,7 @@ class ProjectTestCase(unittest.TestCase):
     """A temporary project folder, a GTK application and the frames that the test opens (closed afterwards)."""
 
     def setUp(self):
+        isolate_user_folders(self)
         self._directory = tempfile.TemporaryDirectory()
         self.folder = self._directory.name
         self.app = Gtk.Application(application_id="org.ogmkdev.test.project", flags=Gio.ApplicationFlags.NON_UNIQUE)

@@ -171,7 +171,7 @@ class GtkDialogs:
         box.append(Gtk.Label(label=label, xalign=0, wrap=True))
         box.append(control)
         trouble = Gtk.Label(xalign=0, wrap=True, visible=False)
-        trouble.add_css_class("error")
+        trouble.add_css_class("ogmkdev-problem")
         box.append(trouble)
         cancel = Gtk.Button(label="Cancel")
         ok = Gtk.Button(label="OK")

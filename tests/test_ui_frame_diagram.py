@@ -9,6 +9,8 @@ import tempfile
 import time
 import unittest
 
+from tests.frame_support import isolate_user_folders
+
 try:
     import gi
 
@@ -39,6 +41,7 @@ def _pump_until(predicate, timeout=30.0) -> bool:
 @unittest.skipUnless(GTK_AVAILABLE, "needs GTK 4, a display and libhowl.so")
 class ClassDiagramTests(unittest.TestCase):
     def setUp(self):
+        isolate_user_folders(self)
         self._directory = tempfile.TemporaryDirectory()
         self.folder = self._directory.name
         with open(os.path.join(self.folder, "base.php"), "w", encoding="utf-8") as handle:
@@ -100,6 +103,7 @@ class HierarchyDependenciesTests(unittest.TestCase):
     refers to, each with its file; a name the project does not declare is marked external."""
 
     def setUp(self):
+        isolate_user_folders(self)
         self._directory = tempfile.TemporaryDirectory()
         self.folder = self._directory.name
         self.base = self._write("base.php", "<?php\nclass Base {}\n")

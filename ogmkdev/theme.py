@@ -223,6 +223,9 @@ def css(colors: Dict[str, str]) -> str:
         *[f".ogmkdev-toast-{kind} {{ border-left-color: {colour}; }}" for kind, colour in TOAST_COLORS.items()],
         f".ogmkdev-toast-info, .ogmkdev-toast-doc, .ogmkdev-toast-template {{ border-left-color: {accent}; }}",
         *language_css(),
+        # what is wrong with the answer to a question (the line under the entry of a dialog that asks for a name): the colour of the
+        # stripe of an error toast
+        f".ogmkdev-problem {{ color: {TOAST_COLORS['error']}; }}",
         ".ogmkdev-toast-title { font-weight: bold; }",
         ".ogmkdev-toast-doc .ogmkdev-toast-title { font-family: monospace; }",
         ".ogmkdev-toast-code { font-family: monospace; }",

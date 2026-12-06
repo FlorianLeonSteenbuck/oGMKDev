@@ -18,6 +18,7 @@ if GTK_AVAILABLE:
     from gi.repository import Gio, Gtk  # noqa: E402
 
     from ogmkdev.frame.adapters import GtkDialogs, GtkToolkit  # noqa: E402
+    from ogmkdev.frame.window import install_frame_css  # noqa: E402
     from ogmkdev.kit.windows import Geometry, Window  # noqa: E402
     from ogmkdev.manage.dialogs import Dialogs  # noqa: E402
     from ogmkdev.manage.windows import Windows  # noqa: E402
@@ -40,6 +41,7 @@ class AdapterCase(unittest.TestCase):
     """A main window, a windows facade over ``GtkToolkit`` and a dialogs facade over ``GtkDialogs``."""
 
     def setUp(self):
+        install_frame_css("light", "blend")  # the dialogs look as they do in the frame
         self.app = Gtk.Application(application_id="org.ogmkdev.test.adapters", flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.app.register(None)
         self.main = Gtk.ApplicationWindow(application=self.app, title="main")
@@ -245,11 +247,14 @@ class QuestionTests(AdapterCase):
         self.dialogs.text("New file", "Name:", got.append, validate=check)
         window = self.shown_window()
         (entry,) = entries(window)
-        problem = [widget for widget in walk(window) if isinstance(widget, Gtk.Label) and widget.has_css_class("error")][0]
+        problem = [widget for widget in walk(window) if isinstance(widget, Gtk.Label) and widget.has_css_class("ogmkdev-problem")][0]
         self.assertFalse(problem.get_visible())
         entry.set_text("a b")
         self.assertTrue(problem.get_visible())
         self.assertEqual("no blanks in a name", problem.get_text())
+        pump_until(lambda: False, timeout=0.3)
+        red = problem.get_color()  # the colour of the stripe of an error toast, from the CSS of the frame
+        self.assertEqual("#D64545", "#%02X%02X%02X" % (round(red.red * 255), round(red.green * 255), round(red.blue * 255)))
         self.assertFalse(buttons(window)["OK"].get_sensitive())
         entry.emit("activate")
         self.assertEqual([], got, "Enter does not get round the check")

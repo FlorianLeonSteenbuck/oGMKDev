@@ -13,6 +13,8 @@ import tempfile
 import time
 import unittest
 
+from tests.frame_support import isolate_user_folders
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE = os.path.join(HERE, "fixtures", "xdebug_target.php")
 
@@ -68,6 +70,9 @@ def _rows(frame):
 @unittest.skipUnless(GTK_AVAILABLE and _xdebug_available(),
                      "GTK 4 with a display, libhowl.so, and php with xdebug are required")
 class FrameXdebugTests(unittest.TestCase):
+    def setUp(self):
+        isolate_user_folders(self)
+
     def test_breakpoint_stop_shows_variables_and_watches_and_stop_clears_them(self):
         with tempfile.TemporaryDirectory() as folder:
             script = os.path.join(folder, "target.php")
@@ -158,6 +163,9 @@ def _gdb_available() -> bool:
 @unittest.skipUnless(GTK_AVAILABLE and _gdb_available(),
                      "GTK 4 with a display, libhowl.so, gdb and gcc are required")
 class FrameGdbTests(unittest.TestCase):
+    def setUp(self):
+        isolate_user_folders(self)
+
     def test_breakpoint_stop_watch_remove_and_continue_to_the_exit(self):
         with tempfile.TemporaryDirectory() as project:
             source = os.path.join(project, "gdb_target.c")
