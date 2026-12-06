@@ -14,14 +14,15 @@ from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, pump_until, walk
 if GTK_AVAILABLE:
     from gi.repository import Gtk
 
-    from ogmkdev.frame.setting_controls import ListEditor, Segmented, StylePreview
+    from ogmkdev.frame.setting_controls import ListEditor, Segmented, StylePreview, SwitchList
     from ogmkdev.frame.settings_dialog import UI_TYPES, SettingsDialog, colour_of, register_ui
 
     COLOUR_BUTTON = Gtk.ColorDialogButton if hasattr(Gtk, "ColorDialogButton") else Gtk.ColorButton
     # the control each UI reference of the dialog makes
     CONTROL_OF_UI = {"switch": Gtk.Switch, "check": Gtk.CheckButton, "spin": Gtk.SpinButton, "dropdown": Gtk.DropDown,
                      "segmented": Segmented, "colour": COLOUR_BUTTON, "entry": Gtk.Entry, "rows": ListEditor,
-                     "rules": ListEditor, "pairs": ListEditor, "folders": Gtk.Box}
+                     "rules": ListEditor, "pairs": ListEditor, "folders": Gtk.Box, "templates": ListEditor,
+                     "builtins": SwitchList}
 
 TODO_DEFAULT = "FIXME:1,XXX:2,HACK:2,TODO:3,NOTE:5"
 
@@ -256,7 +257,8 @@ class SettingsDialogTests(unittest.TestCase):
                 reference = ui_of(SETTINGS_BY_KEY[key])
                 self.assertIsInstance(dialog._rows[key][1], CONTROL_OF_UI[reference], f"{key} ({reference})")
                 seen.add(reference)
-        self.assertEqual(seen, {"switch", "spin", "segmented", "dropdown", "colour", "rows", "rules", "pairs", "folders"})
+        self.assertEqual(seen, {"switch", "spin", "segmented", "dropdown", "colour", "rows", "rules", "pairs", "folders",
+                                "templates", "builtins"})
 
     def test_a_choice_that_is_on_or_off_is_a_switch(self):
         dialog = self.open_dialog(select="Editor / Cursor")

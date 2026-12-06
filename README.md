@@ -478,6 +478,47 @@ role from `tests/unit` as well; `none` leaves the folder without a role. A name 
 The values of the folder rules and of the attached folders keep their case in the `.editorconfig` (a folder called `Resources` is
 still called that when it is read back).
 
+**The pages of the languages** (Settings > Preferences and Settings > Project Settings..., below *Languages*): a page for each
+language the program supports, and the dialects of SQL (MySQL, MariaDB, MSSQL, PostgreSQL, Oracle, Apache Hive) as pages below
+*SQL*. The table of them is data, `ogmkdev/langpages.py`: a language that the program supports has a row there (the file
+extensions it is detected by, its versions) and so a page, and the dialog has no code for a single language. The pages are PHP,
+Python, ECMAScript, JSX, TypeScript, TypeScript JSX, SQL, Go, Rust, Zig, Ruby, Lua, MoonScript, CoffeeScript, Cython, Dart, Nim,
+Pascal, Lisp, Terraform, YAML, HTML (and its layers Mustache and Twig), Jinja2, ERB, HAML, Jade, Vue, Svelte, CSS, SCSS, Sass,
+LESS, JSON, XML, XML Schema, XSLT, SVG, Markdown, BareDown, Gherkin and plain text. PyPy has no page of its own, because it has no
+file extension (a file is PyPy by its shebang, `#!/usr/bin/env pypy3`, or by `ogmkdev_language = pypy`): its files are the ones of
+the Python page. There are none for C and Java, which the program does not support.
+
+A page has the same settings for every language, where they make sense for it:
+
+| Setting | In the file | What it is |
+|---|---|---|
+| Version | `ogmkdev_dialect` | the PHP version (7.4 to 8.6), Python 2 or 3, the ECMAScript edition, the SQL dialect of the files that do not name one |
+| Indent style, Indent size | `indent_style`, `indent_size` | *Inherit* until it is set; the page sets only what it says |
+| Built-in templates | `ogmkdev_templates_off` | a switch for each built-in template of the language; a template that is switched off is not offered |
+| Your templates | `ogmkdev_template_<trigger>` | rows of a trigger and a body, one property for each template (see *Templates*) |
+
+What a page sets is written to **the section of the language's files**: `[*.{py,pyw,pyi}]` for Python, `[*.{php,phtml,php5}]` for PHP,
+`[*.mysql.sql]` for the MySQL page (the files that `languages.detect` takes for a dialect by their name), `[*.mustache.*]` for the
+Mustache layer. That is how EditorConfig scopes a setting to a kind of file, so the program reads the settings of a file the way it
+always did, and the file stays a plain `.editorconfig`:
+
+```ini
+[*.{py,pyw,pyi}]
+ogmkdev_dialect = 2
+indent_style = space
+indent_size = 2
+ogmkdev_templates_off = ifmain
+ogmkdev_template_pr = print(${value:x})$0
+```
+
+A value that is *Inherit* (a size of `0`) is not written, and its key goes from the file. A page shows what the section of its own
+files says, while the program reads a file by every section that matches it: a hand-written `[*.py]` still applies, but the Python
+page does not show it as its own. A **new section is written before the narrower sections** of the file, because the later section
+wins in EditorConfig: a `[*]` after a `[*.py]` would overrule it, so `[*]` goes before `[*.py]` and `[*.sql]` before
+`[*.mysql.sql]`. The sections of the **global** file apply to the files they match as well (only its `[*]` did before): a `[*.go]`
+in `$XDG_CONFIG_HOME/ogmkdev/.editorconfig` is the way Go is indented in every project. The search of the dialog finds a setting by
+its name and by the page it is on (*template* lists the templates of every language).
+
 ## PHP versions
 
 `php_features.py` detects the syntax and library features of PHP 8.0 to 8.6 on the parse tree of
@@ -662,6 +703,10 @@ ogmkdev_template_todo = // TODO(legacy): $0
 
 A configured template applies to every file its section matches, whatever the language, and
 replaces a built-in template with the same trigger; the list shows it as "defined in .editorconfig".
+You do not have to write them by hand: Settings > Preferences (or Project Settings...) > *Languages* > the language has a switch
+for each built-in template of it, and *Your templates* as rows of a trigger and a body (Settings > Editor > Code templates is for
+the ones of every language). `ogmkdev_templates_off = fn,if` in a section switches the built-in `fn` and `if` off for its files;
+a trigger that is no trigger (it has to be lower case letters, digits, `-` and `_`) or is there twice is refused with its reason.
 In a body, `${name:default}` is a place with its default text, and `${name}` is a place of the same
 name: it shows the default of another place of that name (`<${tag:div}>$0</${tag}>` is `<div></div>`), or
 as written when there is none. `$0` is where the cursor goes at the end, `$$` is a dollar in front of a

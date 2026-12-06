@@ -26,7 +26,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
-from .. import folderconfig  # noqa: E402
+from .. import folderconfig, langpages, templates  # noqa: E402
 from .. import settings as settings_module  # noqa: E402
 from ..othersettings import PreStoredSettings  # noqa: E402
 from ..outcome import Failure  # noqa: E402
@@ -35,8 +35,8 @@ from ..settings import (ATTACHED_KEY, Panel, Setting, SettingsStore, build_model
                         rows_of, search, set_model_text, text_of_rows, ui_of)
 from .explorer import FolderExplorer  # noqa: E402
 from .panels import _scrolled  # noqa: E402
-from .setting_controls import (ListEditor, PairRow, RuleRow, Segmented, StylePreview, TextRow,  # noqa: E402
-                               icon_button)
+from .setting_controls import (ListEditor, PairRow, RuleRow, Segmented, StylePreview, SwitchList, TemplateRow,  # noqa: E402
+                               TextRow, icon_button)
 
 DIM_CSS = "dim-label"
 Row = Tuple[Setting, Gtk.Widget, Gtk.Button]
@@ -216,7 +216,7 @@ class SettingsDialog(Gtk.Window):
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_hexpand(True)
         label = Gtk.Label(label=setting.label, xalign=0, wrap=True)
-        key = Gtk.Label(label=f"{setting.key}   {setting.group}", xalign=0)
+        key = Gtk.Label(label=self._key_text(setting), xalign=0)
         key.add_css_class(DIM_CSS)
         text.append(label)
         text.append(key)
@@ -245,6 +245,14 @@ class SettingsDialog(Gtk.Window):
         self._rows[setting.key] = row
         self._update_reset(row)
         return line
+
+    @staticmethod
+    def _key_text(setting: Setting) -> str:
+        """What the dim line below a setting says: the property of the EditorConfig file, the section of a setting that is bound to
+        the files of a language, and the category."""
+        where = f" in [{setting.section}]" if setting.section != "*" else ""
+        name = setting.name.rstrip("_") if setting.kind == "templates" else setting.name
+        return f"{name}{where}   {setting.group}"
 
     def _panel_for(self, panel: Panel) -> Gtk.Widget:
         """What a panel shows: the control of its UI reference (the panel is not a setting: it has no row and no reset)."""
@@ -321,11 +329,12 @@ class SettingsDialog(Gtk.Window):
         entry.connect("changed", lambda widget: self._changed(setting, widget.get_text()))
         return entry
 
-    def _rows_control(self, setting: Setting, kind: Optional[object], ordered: bool = False) -> Gtk.Widget:
+    def _rows_control(self, setting: Setting, kind: Optional[object], ordered: bool = False,
+                      add_label: str = "Add row") -> Gtk.Widget:
         """A list of the setting as rows of ``kind``: every change puts all rows into the model as the text the file keeps."""
         return ListEditor(rows_of(setting, self.text_of(setting)),
                           lambda rows: self._changed(setting, text_of_rows(setting, rows)), kind,  # type: ignore[arg-type]
-                          ordered=ordered)
+                          add_label=add_label, ordered=ordered)
 
     def _ui_rows(self, setting: Setting) -> Gtk.Widget:
         """A list of names (folders, patterns): a line of text for each, and "Add row"."""
@@ -338,6 +347,18 @@ class SettingsDialog(Gtk.Window):
     def _ui_pairs(self, setting: Setting) -> Gtk.Widget:
         """The TODO keywords: a keyword and a priority for each row."""
         return self._rows_control(setting, PairRow("keyword"))
+
+    def _ui_templates(self, setting: Setting) -> Gtk.Widget:
+        """The code templates of a language (or of every one): a trigger and a body of several lines for each, and "Add a template"."""
+        return self._rows_control(setting, TemplateRow(), add_label="Add a template")
+
+    def _ui_builtins(self, setting: Setting) -> Gtk.Widget:
+        """The built-in code templates of the language of a page: a switch for each, on or off. What is off is the list of the setting."""
+        page = langpages.PAGES_BY_KEY[setting.of]
+        items = [(item.trigger, item.description, item.body)
+                 for item in templates.builtin_for(page.language, page.dialect, page.layer)]
+        return SwitchList(items, rows_of(setting, self.text_of(setting)),
+                          lambda off: self._changed(setting, text_of_rows(setting, off)))
 
     def _ui_explorer(self, panel: Panel) -> Gtk.Widget:
         """The explorer of the project's folders. It is made once, when it is first shown, and kept for the pages after it."""
@@ -520,5 +541,6 @@ for _name, _build, _wide in (
         ("entry", SettingsDialog._ui_entry, False), ("rows", SettingsDialog._ui_rows, True),
         ("rules", SettingsDialog._ui_rules, True), ("pairs", SettingsDialog._ui_pairs, True),
         ("folders", SettingsDialog._ui_folders, True), ("explorer", SettingsDialog._ui_explorer, True),
-        ("textstyle", SettingsDialog._ui_textstyle, True)):
+        ("textstyle", SettingsDialog._ui_textstyle, True), ("templates", SettingsDialog._ui_templates, True),
+        ("builtins", SettingsDialog._ui_builtins, True)):
     register_ui(_name, _build, _wide)  # type: ignore[arg-type]

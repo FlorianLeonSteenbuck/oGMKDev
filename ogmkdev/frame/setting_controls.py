@@ -4,9 +4,12 @@ They know nothing of settings: each one is given what it shows and a function it
 dialog (``settings_dialog.py``) joins them to the settings by their UI reference.
 
 * ``ListEditor``: a list as rows below each other, each with a button that removes it, and "Add row" below. A row is what its
-  ``RowKind`` makes: a line of text (``TextRow``), a name with a role (``RuleRow``), a keyword with a priority (``PairRow``). A
-  list whose order matters (the folder rules: the first row that fits wins) has buttons that move a row up and down. Enter in a
-  row opens the next one; a row that is blank is not a value, and stays as it is until the page is built again.
+  ``RowKind`` makes: a line of text (``TextRow``), a name with a role (``RuleRow``), a keyword with a priority (``PairRow``), a
+  code template with its trigger and its body of several lines (``TemplateRow``). A list whose order matters (the folder rules:
+  the first row that fits wins) has buttons that move a row up and down. Enter in a row opens the next one; a row that is blank
+  is not a value, and stays as it is until the page is built again.
+* ``SwitchList``: a switch for each of some things (the built-in code templates of a language), with their names and what they
+  are; it tells which are off.
 * ``Segmented``: a few short choices as buttons side by side, one of them down. It answers like a ``Gtk.DropDown``
   (``get_selected``, ``set_selected``), so what drives a drop-down drives it too.
 * ``StylePreview``: a TODO keyword as the editor shows it, with the colours and the flags the settings say; it follows them.
@@ -16,12 +19,14 @@ Everything here is plain GTK 4, so it takes the look of the frame (``ogmkdev/fra
 
 from __future__ import annotations
 
-from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence
+from typing import Callable, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
+
+from ..templates import escape, unescape  # noqa: E402
 
 Changed = Callable[[], None]
 
@@ -106,6 +111,35 @@ class PairRow(RowKind):
             return f"{word}:{int(spin.get_value())}" if word else ""
 
         return RowParts([entry, spin], read, entry)
+
+
+class TemplateRow(RowKind):
+    """A code template: its trigger on one line, and its body in a box of several lines. The text of the row is the trigger, a tab
+    and the body as the EditorConfig file keeps it (a line break is written \\n): ``fn\\tfn(${args:x}) => $0;``."""
+
+    def __init__(self, placeholder: str = "trigger") -> None:
+        self.placeholder = placeholder
+
+    def build(self, text: str, changed: Changed) -> RowParts:
+        trigger, _tab, body = text.partition("\t")
+        entry = Gtk.Entry(text=trigger.strip(), placeholder_text=self.placeholder)
+        entry.set_width_chars(12)
+        entry.set_max_width_chars(24)
+        entry.set_valign(Gtk.Align.START)
+        view = Gtk.TextView(monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=4, bottom_margin=4, left_margin=6,
+                            right_margin=6)
+        view.get_buffer().set_text(unescape(body))
+        scroll = Gtk.ScrolledWindow(has_frame=True, min_content_height=72, min_content_width=420, hexpand=True)
+        scroll.set_child(view)
+        entry.connect("changed", lambda _entry: changed())
+        view.get_buffer().connect("changed", lambda _buffer: changed())
+
+        def read() -> str:
+            word = entry.get_text().strip()
+            buffer = view.get_buffer()
+            return f"{word}\t{escape(buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False))}" if word else ""
+
+        return RowParts([entry, scroll], read, entry)
 
 
 def icon_button(icon: str, tooltip: str) -> Gtk.Button:
@@ -244,6 +278,44 @@ class ListEditor(Gtk.Box):
     def _notify(self) -> None:
         if not self._building:
             self.on_change(self.rows())
+
+
+class SwitchList(Gtk.Box):
+    """A switch for each of some things: its name, what it is, and (as a tooltip) more of it. ``items`` are (name, what it is,
+    tooltip); ``off`` are the names that are switched off. ``on_change`` is called with the names that are off, in the order of the
+    items, behind the names of ``off`` that no item has: a name that is not on the list stays switched off."""
+
+    def __init__(self, items: Sequence[Tuple[str, str, str]], off: Iterable[str], on_change: Callable[[List[str]], None]) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.on_change = on_change
+        self.add_css_class("ogmkdev-switches")
+        off = list(off)
+        names = [name for name, _what, _more in items]
+        self._unknown = [name for name in off if name not in names]
+        self._names = names
+        self.switches: List[Gtk.Switch] = []
+        for name, what, more in items:
+            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            switch = Gtk.Switch(active=name not in off, valign=Gtk.Align.CENTER)
+            switch.connect("notify::active", lambda _switch, _spec: self._changed())
+            label = Gtk.Label(label=name, xalign=0, width_chars=12)
+            label.add_css_class("monospace")
+            description = Gtk.Label(label=what, xalign=0, hexpand=True)
+            description.add_css_class("dim-label")
+            line.append(switch)
+            line.append(label)
+            line.append(description)
+            if more:
+                line.set_tooltip_text(more)
+            self.append(line)
+            self.switches.append(switch)
+
+    def off(self) -> List[str]:
+        """The names that are switched off now."""
+        return self._unknown + [name for name, switch in zip(self._names, self.switches, strict=True) if not switch.get_active()]
+
+    def _changed(self) -> None:
+        self.on_change(self.off())
 
 
 class Segmented(Gtk.Box):

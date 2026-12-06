@@ -13,6 +13,10 @@ may use the escapes ``\\n``, ``\\t`` and ``\\\\``. Sections select the files: ``
 ``[legacy/**]`` or ``[**/templates/**]`` scope templates to a language or a directory. A
 configured template applies to every file its section matches and replaces a built-in template
 with the same trigger, so a project can change any template without a second configuration format.
+
+A built-in template that a file's settings switch off (``ogmkdev_templates_off = fn, heredoc``, the triggers separated by commas)
+is not offered in the files that section matches. The Preferences write all of it: a page for each language
+(:mod:`ogmkdev.langpages`) lists the built-in templates of the language, each one on or off, and holds the templates of its own.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from . import injection
 from .editorconfig import TEMPLATE_KEY_PREFIX
 
 ANY_LANGUAGE = "*"
+TEMPLATES_OFF_KEY = "ogmkdev_templates_off"
 TRIGGER = re.compile(r"^[a-z0-9_-]+$")
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([^}]*))?\}|\$0")
 _ESCAPE = re.compile(r"\\(.)")
@@ -150,15 +155,30 @@ def languages_for(language: str, template: Optional[str] = None) -> Tuple[str, .
     return tuple(names)
 
 
-def registry_for(language: str, dialect: Optional[str], custom: Mapping[str, str],
-                 template: Optional[str] = None) -> TemplateRegistry:
-    """Every template that applies to a file: built-in for its language and dialect, then configured."""
+def switched_off(custom: Mapping[str, str]) -> List[str]:
+    """The triggers of the built-in templates that the settings of a file switch off (``ogmkdev_templates_off``)."""
+    return [trigger.strip() for trigger in custom.get(TEMPLATES_OFF_KEY, "").split(",") if trigger.strip()]
+
+
+def builtin_for(language: str, dialect: Optional[str] = None, template: Optional[str] = None) -> List[Template]:
+    """The built-in templates of a language (and of a dialect, which replace the generic ones of their trigger, and of a template
+    layer), sorted by trigger: what a page of the Preferences lists, each of them on or off."""
     names = languages_for(language, template)
     chosen: Dict[str, Template] = {}
     # generic templates first, so that dialect-specific ones replace them
     for item in sorted(BUILTIN_TEMPLATES, key=lambda t: t.dialect is not None):
         if item.language in names and (item.dialect is None or item.dialect == dialect):
             chosen[item.trigger] = item
+    return sorted(chosen.values(), key=lambda t: t.trigger)
+
+
+def registry_for(language: str, dialect: Optional[str], custom: Mapping[str, str],
+                 template: Optional[str] = None) -> TemplateRegistry:
+    """Every template that applies to a file: built-in for its language and dialect (the ones its settings do not switch off),
+    then configured."""
+    off = set(switched_off(custom))
+    chosen: Dict[str, Template] = {item.trigger: item for item in builtin_for(language, dialect, template)
+                                   if item.trigger not in off}
     for item in from_config(custom):
         chosen[item.trigger] = item
     return TemplateRegistry(list(chosen.values()))

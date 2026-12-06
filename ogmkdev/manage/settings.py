@@ -11,20 +11,22 @@ all read and write the same files, so an extension's setting is edited in the se
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from .. import editorconfig
 from .. import settings as program_settings
 from ..kit import Failure, failed
 from ..kit.settings import Layers, Option, Options
 
 KIND_OF = {"choice": "choice", "int": "int", "bool": "bool", "color": "color", "text": "text", "pairs": "text",
-           "folders": "list", "list": "list", "rules": "list"}
+           "folders": "list", "list": "list", "rules": "list", "templates": "list"}
 
 
 def option_of(setting: program_settings.Setting) -> Option:
     """The option for a setting of the schema. A setting whose default does not fit its kind is a text option."""
     kind = KIND_OF.get(setting.kind, "text")
-    separator = ";" if setting.kind == "rules" else ","
+    separator = program_settings.ROW_SEPARATORS.get(setting.kind, ",")
     option = Option(setting.key, setting.label, kind, setting.default, tuple(setting.choices), setting.group,
                     separator=separator, ui=program_settings.ui_of(setting))
     return option if not isinstance(Options().add(option), Failure) else Option(
@@ -61,13 +63,18 @@ class Settings:
 
     def _layers(self, path: Optional[str]) -> Layers:
         layers = Layers(self.options, ("global", "project", "file"))
-        layers.fill("global", self.store.global_properties())
+        layers.fill("global", self.store.layer("global"))
         try:
-            layers.fill("project", self.store.properties("project"))
+            layers.fill("project", self.store.layer("project"))
         except OSError:
             pass
         if path:
-            layers.fill("file", self.store.effective_for(path))
+            layers.fill("file", self.store.file_layer(path))
+            name = os.path.basename(path)
+            for setting in program_settings.SCHEMA:  # a setting of a section is a setting of the files of that section only
+                if setting.section != "*" and not editorconfig.compile_section_glob(setting.section).match(name):
+                    layers.remove("global", setting.key)
+                    layers.remove("project", setting.key)
         return layers
 
     def text(self, key: str, path: Optional[str] = None) -> Optional[str]:

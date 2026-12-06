@@ -29,7 +29,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from . import editorconfig
+from . import editorconfig, langpages, templates
 from .languages import LANGUAGES
 from .outcome import Failure, failed
 from .todos import STYLED_KEYWORDS, mark_kind
@@ -56,10 +56,19 @@ class Setting:
     section: str = "*"              # the EditorConfig section the value is written to
     scopes: Tuple[str, ...] = ("global", "project")  # the settings dialogs that edit the setting
     ui: str = ""                    # the UI reference: how the dialog shows it; empty: the one that fits the kind (ui_of)
+    prop: str = ""                  # the EditorConfig property it is written as, when that is not its key (the settings of the
+    #                                 language pages: the same property in the section of each language)
+    also: Tuple[str, ...] = ()      # sections an earlier version of the program wrote it to: still read, and cleared on a write
+    of: str = ""                    # the key of the language page (ogmkdev.langpages) it belongs to; "" for the general settings
 
     @property
     def category(self) -> Tuple[str, ...]:
         return tuple(part.strip() for part in self.group.split(CATEGORY_SEPARATOR) if part.strip())
+
+    @property
+    def name(self) -> str:
+        """The property of the EditorConfig file: the key, unless the setting says another (``prop``)."""
+        return self.prop or self.key
 
 
 @dataclass(frozen=True)
@@ -85,7 +94,10 @@ class Panel:
 RULE_ROLES = ("source", "test", "build", "artifacts", "assets", "none")
 # The words of choices that are no words as they are (what the buttons and the drop-downs of the dialog show).
 CHOICE_LABELS = {"lf": "LF", "crlf": "CRLF", "cr": "CR", "utf-8": "UTF-8", "utf-8-bom": "UTF-8 BOM", "latin1": "Latin-1",
-                 "space": "Spaces", "tab": "Tabs", "none": "No role"}
+                 "space": "Spaces", "tab": "Tabs", "none": "No role",
+                 "es3": "ES3", "es5": "ES5", "es2015": "ES2015", "es2017": "ES2017", "es2020": "ES2020", "es2022": "ES2022",
+                 "es2024": "ES2024", "jscript": "JScript", "apache-hive": "Apache Hive", "mysql": "MySQL",
+                 "mariadb": "MariaDB", "mssql": "MSSQL", "postgresql": "PostgreSQL"}
 ON_OFF = ("on", "off")
 SEGMENT_CHOICES, SEGMENT_WIDTH = 4, 10  # up to this many choices, none longer than this, are buttons side by side
 
@@ -135,6 +147,46 @@ def _todo_style_settings(keyword: str) -> Tuple[Setting, ...]:
 _TODO_STYLE_SETTINGS: Tuple[Setting, ...] = tuple(
     setting for keyword in ("",) + STYLED_KEYWORDS for setting in _todo_style_settings(keyword))
 
+TEMPLATES_PROP = editorconfig.TEMPLATE_KEY_PREFIX  # the templates of a section are the properties that start with this
+INHERIT = "inherit"                                # the value of a setting of a language page that has none of its own: the file has no key
+
+
+def language_key(page: langpages.Page, name: str) -> str:
+    """The key of a setting of a language page: ``lang_python_indent_size``."""
+    return f"lang_{page.key}_{name}"
+
+
+def _language_settings(page: langpages.Page) -> Tuple[Setting, ...]:
+    """The settings of the page of a language. All are written to the section of the page (``*.{py,pyw,pyi}``), so they apply to the
+    files of the language and to no other: the version of the language (``ogmkdev_dialect``, where it has versions), how it is
+    indented (an own value, or the one of Editor / Indentation: ``INHERIT``), the templates of its code, and which of its built-in
+    templates are on."""
+    group, section = langpages.group_of(page), page.glob
+    settings: List[Setting] = []
+    if page.has_version:
+        # the version of PHP had this key before there were pages of the other languages
+        key = "ogmkdev_dialect" if page.key == "php" else language_key(page, "version")
+        settings.append(Setting(key, page.version_label, group, "choice", page.default_version, page.versions, section=section,
+                                prop="ogmkdev_dialect", also=page.older, of=page.key))
+    settings.append(Setting(language_key(page, "indent_style"), "Indent style", group, "choice", INHERIT,
+                            (INHERIT, "space", "tab"), section=section, prop="indent_style", of=page.key))
+    settings.append(Setting(language_key(page, "indent_size"), "Indent size (0: as in Editor / Indentation)", group, "int", "0",
+                            section=section, prop="indent_size", of=page.key))
+    if page.language and templates.builtin_for(page.language, page.dialect, page.layer):
+        settings.append(Setting(language_key(page, "templates_off"),
+                                "Built-in code templates (a switch for each: the trigger, then Tab or Enter, puts it in)",
+                                group, "list", "", section=section, prop=templates.TEMPLATES_OFF_KEY, ui="builtins",
+                                of=page.key))
+    settings.append(Setting(language_key(page, "templates"),
+                            "Your code templates (a trigger of lower case letters, digits, - and _; $0 is where the cursor goes, "
+                            "${name:default} a place to fill in)", group, "templates", "", section=section,
+                            prop=TEMPLATES_PROP, ui="templates", of=page.key))
+    return tuple(settings)
+
+
+_LANGUAGE_SETTINGS: Tuple[Setting, ...] = tuple(
+    setting for page in langpages.PAGES for setting in _language_settings(page))
+
 SCHEMA: Tuple[Setting, ...] = (
     Setting("indent_style", "Indent style", "Editor / Indentation", "choice", "space", ("space", "tab")),
     Setting("indent_size", "Indent size", "Editor / Indentation", "int", "4"),
@@ -148,6 +200,9 @@ SCHEMA: Tuple[Setting, ...] = (
     Setting("ogmkdev_cursor_style", "Cursor shape (the extra carets of a multiple selection have it too; an editor "
             "without focus keeps it, dimmed)", "Editor / Cursor", "choice", "line", ("line", "block", "underline")),
     Setting("ogmkdev_cursor_blink", "Cursor blinks", "Editor / Cursor", "choice", "on", ("on", "off")),
+    Setting("ogmkdev_templates", "Code templates of every language (a page of Languages has the templates of one language: a "
+            "trigger of lower case letters, digits, - and _; $0 is where the cursor goes, ${name:default} a place to fill in)",
+            "Editor / Code templates", "templates", "", prop=TEMPLATES_PROP, ui="templates"),
     Setting("ogmkdev_appearance", "Light or dark colours (the --mode option of the start overrides it)",
             "Colors / Appearance", "choice", "light", ("light", "dark")),
     Setting("ogmkdev_syntax_highlight", "Syntax highlighting", "Colors / Syntax", "choice", "on", ("on", "off")),
@@ -158,7 +213,7 @@ SCHEMA: Tuple[Setting, ...] = (
     Setting("ogmkdev_change_color_modified", "Colour of modified lines", "Colors / Changes", "color", "#58A6FF"),
     Setting("ogmkdev_change_color_deleted", "Colour of deleted lines", "Colors / Changes", "color", "#F85149"),
     *_TODO_STYLE_SETTINGS,
-    Setting("ogmkdev_dialect", "PHP version", "Languages / PHP", "choice", "8.6", PHP_VERSIONS, section="*.php"),
+    *_LANGUAGE_SETTINGS,
     Setting("ogmkdev_markup_inspection", "XML and HTML inspection: structure, selectors, id and file references "
             "(never in PHP files)", "Languages / Markup", "choice", "on", ("on", "off")),
     Setting("ogmkdev_source_roots", "Source folders (none listed: src, source, app, lib and include are source folders)",
@@ -236,7 +291,8 @@ PANELS_BY_KEY: Dict[str, Panel] = {p.key: p for p in PANELS}
 # The SettingsTyp each kind of setting has in the model (what its provider is).
 TYP_OF_KIND = {"bool": SettingsTyp.CHECKBOX, "int": SettingsTyp.INPUT_NUMBER, "color": SettingsTyp.COLOR,
                "pairs": SettingsTyp.PAIRS, "choice": SettingsTyp.SELECT, "list": SettingsTyp.LIST,
-               "rules": SettingsTyp.LIST, "text": SettingsTyp.TEXT_LINE, "folders": SettingsTyp.TEXT_LINE}
+               "rules": SettingsTyp.LIST, "templates": SettingsTyp.LIST, "text": SettingsTyp.TEXT_LINE,
+               "folders": SettingsTyp.TEXT_LINE}
 # The UI reference of a SettingsTyp: how the dialog shows a setting of that type when the setting names no other.
 UI_OF_TYP = {SettingsTyp.CHECKBOX: "switch", SettingsTyp.INPUT_NUMBER: "spin", SettingsTyp.COLOR: "colour",
              SettingsTyp.PAIRS: "pairs", SettingsTyp.LIST: "rows", SettingsTyp.TEXT_LINE: "entry",
@@ -282,53 +338,135 @@ class SettingsStore:
             return os.path.join(self.project_dir, ".editorconfig")
         raise ValueError(f"unknown scope {scope!r}")
 
-    def properties(self, scope: str) -> Dict[str, str]:
-        """Every property written in one scope (all sections), also those of extensions, keyed by name."""
+    def sections(self, scope: str) -> Dict[str, Dict[str, str]]:
+        """What the file of a scope says, section by section: the properties of each section name (a section that is in the file
+        twice is one)."""
         path = self.path_for(scope)
         if not os.path.isfile(path):
             return {}
-        values: Dict[str, str] = {}
         with open(path, encoding="utf-8") as handle:
             config = editorconfig.parse(handle.read(), path)
+        found: Dict[str, Dict[str, str]] = {}
         for section in config.sections:
-            values.update(section.properties)
+            found.setdefault(section.glob, {}).update(section.properties)
+        return found
+
+    def properties(self, scope: str) -> Dict[str, str]:
+        """Every property written in one scope (all sections), also those of extensions, keyed by name."""
+        values: Dict[str, str] = {}
+        for properties in self.sections(scope).values():
+            values.update(properties)
         return values
 
+    @staticmethod
+    def _text_in(sections: Dict[str, Dict[str, str]], setting: Setting) -> Optional[str]:
+        """What the sections say for the setting, None when they say nothing: its property in its own section (or in the section an
+        earlier version of the program wrote it to). The templates of a section are all its properties that start with
+        ``ogmkdev_template_``, as rows of the trigger and the body."""
+        for glob in (setting.section, *setting.also):
+            found = sections.get(glob)
+            if found is None:
+                continue
+            if setting.kind == "templates":
+                rows = [f"{key[len(TEMPLATES_PROP):]}\t{value}" for key, value in found.items()
+                        if key.startswith(TEMPLATES_PROP) and value]
+                if rows:
+                    return "\n".join(rows)
+            elif setting.name in found:
+                return found[setting.name]
+        return None
+
     def read(self, scope: str) -> Dict[str, str]:
-        """Values written in one scope (all sections), keyed by setting key: the settings of the schema only."""
-        return {key: value for key, value in self.properties(scope).items() if key in SETTINGS_BY_KEY}
+        """Values written in one scope, keyed by setting key: the settings of the schema only. A setting has the value of its own
+        section: the indent size of the Python page is the one of ``[*.{py,pyw,pyi}]``, and not the one of ``[*]`` of the page of
+        the editor."""
+        sections = self.sections(scope)
+        found: Dict[str, str] = {}
+        for setting in SCHEMA:
+            text = self._text_in(sections, setting)
+            if text is not None:
+                found[setting.key] = text
+        return found
 
     def write(self, scope: str, setting: Setting, value: str) -> None:
         """Store ``value`` in the scope; the default value removes the key so it is inherited. A list of folders keeps its
-        key even when it is empty: an empty list is a choice, which the projects file must not overrule."""
+        key even when it is empty: an empty list is a choice, which the projects file must not overrule. The templates of a
+        section are written as one property for each, and the ones that are gone are removed."""
+        path = self.path_for(scope)
+        if setting.kind == "templates":
+            self._write_templates(scope, setting, value)
+            return
         stored = value if setting.kind == "folders" or value != setting.default else None
-        editorconfig.write_property(self.path_for(scope), setting.section, setting.key, stored)
+        editorconfig.write_property(path, setting.section, setting.name, stored)
+        for older in setting.also:  # where an earlier version put it: it would overrule the value that is written now
+            editorconfig.write_property(path, older, setting.name, None)
+
+    def _write_templates(self, scope: str, setting: Setting, text: str) -> None:
+        path = self.path_for(scope)
+        wanted: Dict[str, str] = {}
+        for row in rows_of(setting, text):
+            trigger, body = template_row(row)
+            if templates.TRIGGER.match(trigger) and body.strip():
+                wanted[trigger] = body
+        before = self.sections(scope).get(setting.section, {})
+        for trigger, body in wanted.items():
+            editorconfig.write_property(path, setting.section, TEMPLATES_PROP + trigger, body)
+        for key in before:
+            if key.startswith(TEMPLATES_PROP) and key[len(TEMPLATES_PROP):] not in wanted:
+                editorconfig.write_property(path, setting.section, key, None)
 
     def apply(self, scope: str, values: Dict[str, str]) -> None:
         for key, value in values.items():
             self.write(scope, SETTINGS_BY_KEY[key], value)
 
-    def global_properties(self) -> Dict[str, str]:
+    def global_properties(self, file_path: Optional[str] = None) -> Dict[str, str]:
+        """What the global file says: its ``[*]`` sections, and for a file also the sections whose names match the file's name
+        (``[*.py]``): the global file belongs to no folder, so a section with a path in it (``legacy/**``) is for no file."""
         if not os.path.isfile(self.global_path):
             return {}
         with open(self.global_path, encoding="utf-8") as handle:
             config = editorconfig.parse(handle.read(), self.global_path)
+        name = os.path.basename(file_path) if file_path else None
         props: Dict[str, str] = {}
         for section in config.sections:
-            if section.glob == "*":
+            if section.glob == "*" or (name is not None and "/" not in section.glob and section.regex.match(name)):
                 props.update(section.properties)
         return props
 
     def effective_for(self, file_path: str) -> Dict[str, str]:
         """The settings of a file: the global ones, then the project's file, then the file's own EditorConfig files. The
         project's file applies to the folders attached to the project too, as if they lay below it."""
-        props = self.global_properties()
+        props = self.global_properties(file_path)
         props.update(editorconfig.effective_properties(file_path, base=self.path_for("project")))
         return props
 
     def value(self, key: str, file_path: Optional[str] = None) -> str:
+        setting = SETTINGS_BY_KEY[key]
         props = self.effective_for(file_path) if file_path else self.global_properties()
-        return props.get(key, SETTINGS_BY_KEY[key].default)
+        return props.get(setting.name, setting.default)
+
+    # ------------------------------------------------------------------------------------------ for the facade
+
+    def layer(self, scope: str) -> Dict[str, str]:
+        """What a scope says for the options: the settings of the schema by their keys (``read``), and the properties of
+        extensions, which no setting of the schema is the property of."""
+        names = {setting.name for setting in SCHEMA}
+        found = {name: text for name, text in self.properties(scope).items() if name not in names}
+        found.update(self.read(scope))
+        return found
+
+    def file_layer(self, file_path: str) -> Dict[str, str]:
+        """What the files' settings say for a file: the properties (``effective_for``), and for each setting that is bound to a
+        section (the settings of a language page) the value its property has for the file, when the file is one of the section."""
+        props = self.effective_for(file_path)
+        found = dict(props)
+        name = os.path.basename(file_path)
+        for setting in SCHEMA:
+            if setting.name == setting.key or setting.kind == "templates":
+                continue
+            if editorconfig.compile_section_glob(setting.section).match(name) and setting.name in props:
+                found[setting.key] = props[setting.name]
+        return found
 
 
 def appearance_mode(store: SettingsStore) -> str:
@@ -401,14 +539,16 @@ def search(query: str, schema: Sequence[Setting] = SCHEMA) -> List[Setting]:
         return list(schema)
     found = []
     for setting in schema:
-        text = " ".join([setting.label, setting.key, setting.group, " ".join(setting.choices)]).lower()
+        text = " ".join([setting.label, setting.key, setting.name, setting.group, setting.section,
+                         " ".join(setting.choices)]).lower()
         if all(word in text for word in words):
             found.append(setting)
     return found
 
 
 Value = Union[bool, int, str, Pairs, List[str]]
-ROW_KINDS = ("list", "rules")  # the kinds whose value is a list of texts: the model holds them as rows
+ROW_KINDS = ("list", "rules", "templates")  # the kinds whose value is a list of texts: the model holds them as rows
+ROW_SEPARATORS = {"rules": ";", "templates": "\n"}  # what separates the rows of a kind in its text; the others are separated by ","
 
 
 def default_value(setting: Setting) -> Value:
@@ -429,13 +569,17 @@ def rows_of(setting: Setting, text: str) -> List[str]:
     """The rows a text has for a setting that is shown as rows, blank ones dropped: "tests, test" is two rows, the rules
     "web=assets; tests=none" are two (they are separated by ';', everything else by ','), and "FIXME:1,TODO:3" are two rows of
     the pairs. A row that holds the separator itself cannot be written in this form."""
-    separator = ";" if setting.kind == "rules" else ","
+    if setting.kind == "templates":  # a row is a trigger and its body: "fn<TAB>fn(${args:x}) => $0;", whitespace is part of it
+        return [row for row in text.split("\n") if row.strip()]
+    separator = ROW_SEPARATORS.get(setting.kind, ",")
     return [item.strip() for item in text.split(separator) if item.strip()]
 
 
 def text_of_rows(setting: Setting, rows: Sequence[str]) -> str:
     """The rows as the EditorConfig file keeps them (the inverse of ``rows_of``): blank rows are dropped, and a row is
     stripped. Rules are joined with "; ", the attached folders with ", ", the rest with ","."""
+    if setting.kind == "templates":
+        return "\n".join(row for row in rows if row.strip())
     items = [row.strip() for row in rows if row.strip()]
     if setting.kind == "rules":
         return "; ".join(items)
@@ -499,9 +643,32 @@ def parse_value(setting: Setting, text: str) -> Union[Value, Failure]:
         return failed(f"{setting.key}: expected a colour such as #3FB950, got {text!r}")
     if setting.kind == "pairs":
         return parse_pairs(setting.key, text)
+    if setting.kind == "templates":
+        return template_rows(setting, text)
     if setting.kind in ROW_KINDS:
         return rows_of(setting, text)
     return text
+
+
+def template_row(row: str) -> Tuple[str, str]:
+    """The trigger and the body (as an EditorConfig file keeps it, with \\n for a line break) of a row of templates."""
+    trigger, _tab, body = row.partition("\t")
+    return trigger.strip(), body
+
+
+def template_rows(setting: Setting, text: str) -> Union[List[str], Failure]:
+    """The rows of a text of templates, or the reason one of them is no template: a trigger is lower case letters, digits, - and
+    _ (that is how the EditorConfig file names it), and a trigger is there once."""
+    rows = rows_of(setting, text)
+    seen = set()
+    for row in rows:
+        trigger = template_row(row)[0]
+        if not templates.TRIGGER.match(trigger):
+            return failed(f"{setting.key}: a trigger is lower case letters, digits, - and _, not {trigger!r}")
+        if trigger in seen:
+            return failed(f"{setting.key}: the trigger {trigger!r} is there twice")
+        seen.add(trigger)
+    return rows
 
 
 def typed_value(setting: Setting, text: str) -> Value:

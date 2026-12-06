@@ -360,11 +360,46 @@ def settings_for(file_path: str) -> EditorSettings:
     return settings_from_properties(effective_properties(file_path))
 
 
+_ALTERNATIVES = re.compile(r"\{([^{}]*,[^{}]*)\}")
+
+
+def sample_name(glob: str) -> Optional[str]:
+    """A file name that the section glob matches (``*.{py,pyi}`` gives ``x.py``), or None when no simple one is found."""
+    name = _ALTERNATIVES.sub(lambda found: found.group(1).split(",")[0], glob)
+    name = name.replace("**/", "d/").replace("**", "x").replace("*", "x").replace("?", "x")
+    return name if compile_section_glob(glob).match(name) else None
+
+
+def is_narrower(glob: str, other: str) -> bool:
+    """Whether the files of the section ``glob`` are fewer than those of ``other``: ``*.mysql.sql`` is narrower than ``*.sql``,
+    and every section is narrower than ``*``. Judged by a name each glob matches, so a glob that overlaps another one without
+    lying inside it is not narrower."""
+    sample, wider = sample_name(glob), sample_name(other)
+    if sample is None or wider is None:
+        return False
+    return bool(compile_section_glob(other).match(sample)) and not compile_section_glob(glob).match(wider)
+
+
+def _slot_for_section(lines: List[str], section: str) -> Optional[int]:
+    """Where a section that is not in the file yet goes: in front of the first section whose files are fewer than its own (a later
+    section wins, so the narrow one has to stay behind the wide one: ``[*]`` written after ``[*.py]`` would overrule it), together
+    with the comment lines above that section. None: at the end."""
+    for index, line in enumerate(lines):
+        text = line.strip()
+        if text.startswith("[") and text.endswith("]") and is_narrower(text[1:-1], section):
+            while index > 0 and lines[index - 1].strip()[:1] in ("#", ";"):
+                index -= 1
+            return index
+    return None
+
+
 def write_property(path: str, section: str, key: str, value: Optional[str]) -> None:
     """Set ``key = value`` in ``[section]`` of the file at ``path`` (``None`` removes the key).
 
     The file keeps its other lines. A new file starts with ``root = true``. The key is written in
-    lower case, as the parser reads it.
+    lower case, as the parser reads it. A section that is new stands before the sections for fewer files than its own (see
+    ``is_narrower``), else at the end of the file: what a narrow section says must not be overruled by a wide one that was
+    written later.
     """
     key = key.strip().lower()
     existed = os.path.isfile(path)
@@ -377,11 +412,18 @@ def write_property(path: str, section: str, key: str, value: Optional[str]) -> N
     if start is None:
         if value is None:
             return
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines.extend([header])
-        start = len(lines) - 1
+        slot = _slot_for_section(lines, section)
+        if slot is None:
+            if lines and lines[-1].strip():
+                lines.append("")
+            lines.extend([header])
+            start = len(lines) - 1
+        else:
+            lines[slot:slot] = [header, ""]
+            start = slot
     end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("[")), len(lines))
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1  # a key goes in front of the blank lines that separate the section from the next one
     for index in range(start + 1, end):
         name = lines[index].split("=", 1)[0].strip().lower()
         if "=" in lines[index] and name == key:

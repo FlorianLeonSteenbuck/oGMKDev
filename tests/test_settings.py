@@ -38,13 +38,15 @@ class SettingsScopesTests(unittest.TestCase):
         self.store.apply("project", {"indent_size": "4"})  # default
         self.assertNotIn("indent_size", self.store.read("project"))
 
-    def test_php_version_scope_is_written_to_the_php_section(self):
+    def test_php_version_scope_is_written_to_the_section_of_the_php_files(self):
         setting = S.SETTINGS_BY_KEY["ogmkdev_dialect"]
         self.store.write("project", setting, "8.3")
         with open(self.store.path_for("project"), encoding="utf-8") as handle:
             text = handle.read()
-        self.assertIn("[*.php]", text)
-        self.assertEqual(self.store.effective_for(os.path.join(self.project, "a.php"))["ogmkdev_dialect"], "8.3")
+        self.assertIn("[*.{php,phtml,php5}]", text)
+        for name in ("a.php", "view.phtml", "old.php5"):
+            self.assertEqual(self.store.effective_for(os.path.join(self.project, name))["ogmkdev_dialect"], "8.3", name)
+        self.assertNotIn("ogmkdev_dialect", self.store.effective_for(os.path.join(self.project, "a.py")))
 
     def test_document_uses_the_effective_settings(self):
         self.store.apply("global", {"indent_size": "2"})
