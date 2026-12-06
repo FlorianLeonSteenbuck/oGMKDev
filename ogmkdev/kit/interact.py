@@ -131,6 +131,16 @@ class Field:
 
 
 @dataclass(frozen=True)
+class Ref:
+    """A word in the text of a toast that leads on, as a link does (the ``@see Cart`` of a doc comment): where it sits in the
+    ``body`` (characters from ``start`` up to ``stop``) and the link that clicking it follows."""
+
+    start: int
+    stop: int
+    link: Link
+
+
+@dataclass(frozen=True)
 class Toast:
     """A box of information for the thing under the pointer."""
 
@@ -143,6 +153,8 @@ class Toast:
     mark: Optional[Tuple[int, int, int, int]] = None  # the range in the editor to highlight: line, column, end line, end column
     big: bool = False                              # a box of its own size (the template box), not a small tip
     priority: int = 0                              # the higher comes first when several things answer
+    refs: Tuple[Ref, ...] = ()                     # the words of the body that lead on
+    language: str = ""                             # the language it speaks of (its key in ogmkdev.langcolors): its stripe is the language's
 
     @property
     def severity(self) -> int:

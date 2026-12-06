@@ -21,6 +21,8 @@ class Host:
 
     def __init__(self):
         self.said, self.opened, self.beside, self.copied, self.listed, self.usages, self.unfollowed = [], [], [], [], [], [], []
+        self.toasts, self.hidden = [], []  # what was shown (place, toasts), and each time they were taken away (with grace or not)
+        self.on_toast = False              # the mouse is on a toast
 
     def open_place(self, path, line=0, column=0):
         self.opened.append((path, line, column))
@@ -42,6 +44,15 @@ class Host:
 
     def nothing_to_follow(self, pointer_):
         self.unfollowed.append(pointer_)
+
+    def show_toasts(self, place, toasts):
+        self.toasts.append((place, list(toasts)))
+
+    def hide_toasts(self, grace=False):
+        self.hidden.append(grace)
+
+    def toast_has_pointer(self):
+        return self.on_toast
 
 
 class FakeEditors:
@@ -132,10 +143,15 @@ class DefinitionTests(unittest.TestCase):
 
     def test_it_says_what_it_can_do_by_its_methods(self):
         thing = self.definition()
-        for verb in ("ctrl_click", "middle_click", "context_menu", "covers"):
+        for verb in ("ctrl_click", "middle_click", "context_menu", "covers", "hover", "dwell"):
             self.assertTrue(can(thing, verb), verb)
-        for verb in ("click", "alt_click", "ctrl_alt_click", "double_click", "hover"):
+        for verb in ("click", "alt_click", "ctrl_alt_click", "double_click"):
             self.assertFalse(can(thing, verb), verb)
+
+    def test_without_documentation_it_has_no_toast(self):
+        thing = self.definition()
+        self.assertIsNone(thing.hover(pointer(place())))
+        self.assertIsNone(thing.dwell(pointer(place())))
 
     def test_ctrl_click_goes_to_the_only_declaration(self):
         reaction = self.definition(symbol(column=0)).ctrl_click(pointer(place(), "ctrl"))
@@ -327,6 +343,220 @@ class FileLinksAtTests(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------------------------------------- Pointers
+
+
+class Speaker:
+    """A thing that has a short toast and a whole one, and counts how often it was asked for them."""
+
+    def __init__(self, hover=None, dwell=None):
+        self._hover, self._dwell = hover, dwell
+        self.asked = []
+
+    def hover(self, pointer_):
+        self.asked.append("hover")
+        return self._hover
+
+    def dwell(self, pointer_):
+        self.asked.append("dwell")
+        return self._dwell
+
+
+class RestingTests(unittest.TestCase):
+    """The toasts of a word that the mouse rests on: the short one after a moment, the whole one when it stays, and gone when the
+    mouse moves on, leaves the text or clicks."""
+
+    def setUp(self):
+        self.now = 100.0
+        self.host = Host()
+        self.surface = Surface()
+        self.editors = FakeEditors()
+        self.wanted = True
+        self.speaker = Speaker(Toast("doc", "short"), Toast("doc", "whole", "all of it"))
+        self.surface.provide("speaker", lambda where: [self.speaker] if where.word else [])
+        self.pointers = Pointers(self.editors, self.surface, self.host, clock=lambda: self.now, hover_delay=0.5,
+                                 dwell_delay=1.5, toasts_wanted=lambda: self.wanted)
+
+    def hover(self, **more):
+        self.pointers.handle(PointerEvent("hover", place(**more)))
+
+    def wait(self, seconds):
+        self.now += seconds
+        self.pointers.tick()
+
+    def shown(self):
+        return [[toast.title for toast in toasts] for _place, toasts in self.host.toasts]
+
+    def test_nothing_shows_before_the_mouse_has_rested_a_moment(self):
+        self.hover()
+        self.wait(0.4)
+        self.assertEqual([], self.host.toasts)
+
+    def test_the_short_toast_shows_when_the_mouse_has_rested_and_once(self):
+        self.hover()
+        self.wait(0.5)
+        self.assertEqual([["short"]], self.shown())
+        self.wait(0.3)
+        self.wait(0.3)
+        self.assertEqual([["short"]], self.shown(), "not again while it stays")
+        self.assertEqual(["hover"], self.speaker.asked)
+
+    def test_the_toasts_are_for_the_place_the_mouse_rests_at(self):
+        self.hover(column=15)
+        self.wait(0.6)
+        self.assertEqual(15, self.host.toasts[0][0].column)
+        self.assertEqual("Cart", self.host.toasts[0][0].word)
+
+    def test_the_whole_toast_shows_when_the_mouse_stays_and_takes_the_place_of_the_short_one(self):
+        self.hover()
+        self.wait(0.6)
+        self.wait(0.6)
+        self.assertEqual([["short"]], self.shown())
+        self.wait(0.5)
+        self.assertEqual([["short"], ["whole"]], self.shown())
+        self.wait(5)
+        self.assertEqual([["short"], ["whole"]], self.shown(), "and that is all")
+        self.assertEqual(["hover", "dwell"], self.speaker.asked)
+
+    def test_a_long_wait_between_two_ticks_gives_both_in_order(self):
+        self.hover()
+        self.wait(3)
+        self.assertEqual([["short"], ["whole"]], self.shown())
+
+    def test_a_word_that_has_no_short_toast_gets_the_whole_one_alone(self):
+        self.speaker._hover = None
+        self.hover()
+        self.wait(0.6)
+        self.assertEqual([], self.host.toasts)
+        self.wait(1.0)
+        self.assertEqual([["whole"]], self.shown())
+
+    def test_a_word_that_has_no_whole_toast_keeps_the_short_one(self):
+        self.speaker._dwell = None
+        self.hover()
+        self.wait(3)
+        self.assertEqual([["short"]], self.shown())
+        self.assertEqual([], self.host.hidden, "the short one is not taken away for it")
+
+    def test_another_word_takes_the_toasts_away_with_a_grace_and_starts_the_time_again(self):
+        self.hover()
+        self.wait(0.6)
+        self.hover(column=3, word="$cart", word_start=1, word_end=6)
+        self.assertEqual([True], self.host.hidden, "on its way down into the toast the mouse crosses the words below")
+        self.wait(0.4)
+        self.assertEqual([["short"]], self.shown(), "the new word has rested for 0.4 seconds only")
+        self.wait(0.2)
+        self.assertEqual([["short"], ["short"]], self.shown())
+
+    def test_the_text_under_a_toast_does_not_answer_for_the_mouse_that_is_on_the_toast(self):
+        """When a toast changes under the mouse (a click on a link of it) the editor beneath says that the mouse came to a word:
+        the toast of that word would take the place of the one that the mouse is reading."""
+        self.hover()
+        self.wait(0.6)
+        self.assertEqual([["short"]], self.shown())
+        self.pointers.handle(PointerEvent("leave", Place(path="/p/use.php")))  # the mouse went into the toast
+        self.host.on_toast = True
+        self.hover(column=3, word="$cart", word_start=1, word_end=6)  # what the editor says of the text under it
+        self.wait(3)
+        self.assertEqual([["short"]], self.shown(), "no toast for a word that is under a toast")
+        self.assertEqual([True], self.host.hidden, "nothing else was taken away")
+        self.assertIsNone(self.pointers.touch)
+        self.host.on_toast = False
+        self.hover(column=3, word="$cart", word_start=1, word_end=6)  # the mouse is on the text: the word counts
+        self.wait(0.6)
+        self.assertEqual([["short"], ["short"]], self.shown())
+
+    def test_the_same_word_keeps_its_toasts_while_the_mouse_moves_over_it(self):
+        self.hover(column=13)
+        self.wait(0.6)
+        self.hover(column=14)
+        self.hover(column=16)
+        self.assertEqual([], self.host.hidden)
+        self.wait(1.0)
+        self.assertEqual([["short"], ["whole"]], self.shown(), "the time of the word is counted from where it came to it")
+
+    def test_a_place_without_a_word_is_the_same_while_the_mouse_stays_on_the_character(self):
+        self.speaker = Speaker(Toast("hint", "a hint"))
+        self.surface.provide("speaker", lambda where: [self.speaker])
+        self.hover(word="", word_start=0, word_end=0, column=4)
+        self.hover(word="", word_start=0, word_end=0, column=4)
+        self.wait(0.6)
+        self.assertEqual([["a hint"]], self.shown())
+        self.hover(word="", word_start=0, word_end=0, column=5)
+        self.assertEqual([True], self.host.hidden, "another character is another place")
+
+    def test_leaving_the_text_takes_them_away_with_a_grace_and_the_time_stops(self):
+        self.hover()
+        self.wait(0.6)
+        self.pointers.handle(PointerEvent("leave", Place(path="/p/use.php")))
+        self.assertEqual([True], self.host.hidden, "the mouse may be on its way into a toast")
+        self.wait(5)
+        self.assertEqual([["short"]], self.shown())
+
+    def test_a_click_takes_them_away_and_the_word_has_none_until_the_mouse_moves_on(self):
+        self.hover()
+        self.wait(0.6)
+        self.pointers.handle(PointerEvent("click", place(), frozenset(), 1, 1))
+        self.assertEqual([False], self.host.hidden)
+        self.wait(5)
+        self.assertEqual([["short"]], self.shown())
+        self.hover(column=3, word="$cart", word_start=1, word_end=6)
+        self.wait(0.6)
+        self.assertEqual([["short"], ["short"]], self.shown())
+
+    def test_a_click_before_the_toasts_came_keeps_them_from_coming(self):
+        self.hover()
+        self.wait(0.2)
+        self.pointers.handle(PointerEvent("click", place(), frozenset(), 1, 1))
+        self.wait(5)
+        self.assertEqual([], self.host.toasts)
+
+    def test_they_are_not_shown_while_the_user_does_not_want_them(self):
+        self.wanted = False
+        self.hover()
+        self.wait(5)
+        self.assertEqual([], self.host.toasts)
+        self.assertEqual([], self.speaker.asked, "and the things are not asked for them")
+        self.wanted = True
+        self.wait(0.1)
+        self.assertEqual([["short"], ["whole"]], self.shown(), "they come once the user wants them")
+
+    def test_nothing_is_asked_while_the_mouse_is_off_the_text(self):
+        self.wait(5)
+        self.assertEqual([], self.speaker.asked)
+
+    def test_things_that_say_nothing_are_asked_once_and_show_nothing(self):
+        self.speaker._hover = self.speaker._dwell = None
+        self.hover()
+        self.wait(1)
+        self.wait(1)
+        self.wait(1)
+        self.assertEqual([], self.host.toasts)
+        self.assertEqual(["hover", "dwell"], self.speaker.asked)
+
+    def test_a_host_that_shows_no_toasts_is_not_asked_to(self):
+        class Plain:
+            def editor_paths(self):
+                return ["/p/use.php"]
+
+        pointers = Pointers(self.editors, self.surface, Plain(), clock=lambda: self.now, hover_delay=0.5, dwell_delay=1.5)
+        pointers.handle(PointerEvent("hover", place()))
+        self.now += 3
+        pointers.tick()
+        pointers.handle(PointerEvent("click", place(), frozenset(), 1, 1))
+        pointers.handle(PointerEvent("leave", Place(path="/p/use.php")))
+
+    def test_poll_counts_the_time_too(self):
+        self.editors.queue = [PointerEvent("hover", place())]
+        self.pointers.poll()
+        self.now += 0.6
+        self.pointers.poll()
+        self.assertEqual([["short"]], self.shown())
+
+    def test_the_toasts_of_several_things_come_together_the_more_serious_first(self):
+        self.surface.provide("error", lambda where: [Speaker(Toast("error", "broken"))] if where.word else [])
+        self.hover()
+        self.wait(0.6)
+        self.assertEqual([["broken", "short"]], self.shown())
 
 
 class PointersTests(unittest.TestCase):

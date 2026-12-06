@@ -27,10 +27,14 @@ try:
 except Exception:  # pragma: no cover - reported as a skip
     pass
 
+from ogmkdev import langcolors  # noqa: E402
 from ogmkdev import theme as palettes  # noqa: E402
 from ogmkdev.settings import SETTINGS_BY_KEY  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+# the card of a toast, and every rule of a toast: the one place of the CSS with a stripe of four pixels and with a font of its own
+TOAST_CARD = re.compile(r"(?m)^\.ogmkdev-toast \{[^}]*\}")
+TOAST_RULES = re.compile(r"(?m)^\.ogmkdev-toast[^{\n]*\{[^}]*\}")
 
 
 def blend(top, bottom, alpha):
@@ -51,12 +55,20 @@ class FlatCssTests(unittest.TestCase):
                 allowed |= {value.upper() for value in frame_theme.ROLE_COLOURS[mode].values()}  # the folder roles (toolbar tones)
                 allowed.add(frame_theme.muted_colour(mode).upper())  # what the explorer does not show (the Ignored button)
                 allowed.add("#000000")  # the shadow of a menu
+                allowed |= {value.upper() for value in palettes.TOAST_COLORS.values()}  # the stripe of an error, a warning, a hint
+                allowed |= {value.upper() for value in langcolors.COLORS.values()}  # the stripe of a language: one for every mode
                 found = {value.upper() for value in re.findall(r"#[0-9A-Fa-f]{6}\b", css)}
                 self.assertEqual(set(), found - allowed, "a colour that is not in the palette")
 
     def test_no_border_is_heavy(self):
         # the Windows 95 look is borders of three and more pixels with a bevel; the hairline is one, the strongest line is two
+        # (the stripe at the left edge of a toast is the one exception: one side of a card, in the colour of its kind or language)
         for mode, scheme, _colours, css in self.all_css():
+            card = TOAST_CARD.search(css)
+            self.assertIsNotNone(card, (mode, scheme))
+            self.assertIn("border-left-width: 4px;", card.group(0))
+            self.assertIn("border: 1px solid", card.group(0), "the other three sides are a hairline")
+            css = css.replace(card.group(0), "")
             widths = [int(width) for width in re.findall(r"border(?:-(?:top|right|bottom|left))?(?:-width)?:\s*(\d+)px", css)]
             self.assertTrue(widths)
             self.assertLessEqual(max(widths), 2, (mode, scheme))
@@ -114,9 +126,13 @@ class FlatCssTests(unittest.TestCase):
 
     def test_the_chrome_has_no_font_of_its_own(self):
         # the font of the frame is the font of the desktop: neither our CSS nor the theme of Howl sets the family or size of windows
+        # (a toast is a popover that hangs on the editor, so it would have the font of the editor: its rules say the font of the
+        # desktop again, and its code is monospace; ``test_langcolors`` has them)
         for _mode, _scheme, _colours, css in self.all_css():
-            self.assertNotIn("font-family", css)
-            self.assertNotIn("font-size", css)
+            chrome = TOAST_RULES.sub("", css)
+            self.assertIn("font-family", css)
+            self.assertNotIn("font-family", chrome)
+            self.assertNotIn("font-size", chrome)
         for mode in palettes.MODES:
             self.assertNotIn("font-family", frame_theme.howl_css(mode, "blend"))
 

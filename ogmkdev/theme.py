@@ -10,7 +10,9 @@ The palettes are plain data. :func:`tag_properties` turns a palette into text-ta
 
 from __future__ import annotations
 
-from typing import Dict
+from typing import Dict, List
+
+from . import langcolors
 
 MODES = ("light", "dark")
 SCHEMES = ("blend", "classic", "eclipse")
@@ -109,6 +111,26 @@ def tag_properties(colors: Dict[str, str]) -> Dict[str, Dict[str, object]]:
 STYLE_NAMES = tuple(tag_properties(BASE["light"]).keys())
 
 
+# the stripe of a toast that tells something went wrong (error), may go wrong (warning) or is only a hint: the same in every mode and
+# scheme, as the colours of the languages are; the other kinds (information, documentation, templates) take the accent of the palette
+TOAST_COLORS = {"error": "#D64545", "warning": "#E08A1E", "hint": "#8A8A8A"}
+
+
+def language_css() -> List[str]:
+    """The rules that give the language of a file its colour (``ogmkdev/langcolors.py``): the stripe of the documentation of a
+    declaration (the left edge of its toast), and the stripe on the top of the tab of a file, thin on a tab that is behind and thick
+    on the one that is shown. The tab of a file fills the whole tab of the notebook (the pane has no padding of its own): the box
+    of it is clear, so what the notebook draws on its tab (the hover, the line under the tab that is shown) is seen through it."""
+    rules = ["notebook.ogmkdev-editor-pane > header.top tab { padding: 0; }",
+             ".ogmkdev-tab { padding: 4px 12px; background-color: transparent; }"]
+    for key, colour in langcolors.COLORS.items():
+        name = langcolors.css_class(key)
+        rules += [f".ogmkdev-toast.{name} {{ border-left-color: {colour}; }}",
+                  f"notebook > header tab .ogmkdev-tab.{name} {{ box-shadow: inset 0 2px alpha({colour}, 0.55); }}",
+                  f"notebook > header tab:checked .ogmkdev-tab.{name} {{ box-shadow: inset 0 3px {colour}; }}"]
+    return rules
+
+
 def css(colors: Dict[str, str]) -> str:
     """Widget colors and shapes: window chrome (menus, toolbar, tabs, panels) and the text areas.
 
@@ -192,6 +214,28 @@ def css(colors: Dict[str, str]) -> str:
         # the tooltips of the frame (GTK's are a dark bubble on every palette)
         f"tooltip, tooltip.background {{ background-color: {colors['chrome']}; color: {colors['chrome_text']}; "
         f"border: 1px solid {line}; border-radius: 4px; box-shadow: 0 2px 8px alpha(#000000, 0.2); }}",
+        # the toasts next to the mouse (documentation, errors, hints): a square card with a hairline and a stripe in the colour of its
+        # kind, its links in the accent; the popover around it is clear, as the popups of the menus are
+        f"popover.ogmkdev-toast-popover, popover.ogmkdev-toast-popover > contents {{ {bare} background-color: transparent; "
+        f"border: none; border-radius: 0; padding: 0; margin: 0; }}",
+        f".ogmkdev-toast {{ {bare} background-color: {colors['chrome']}; color: {colors['chrome_text']}; border: 1px solid {line}; "
+        f"border-left-width: 4px; border-radius: 0; padding: 6px 10px; margin: 3px; box-shadow: 0 2px 8px alpha(#000000, 0.2); }}",
+        *[f".ogmkdev-toast-{kind} {{ border-left-color: {colour}; }}" for kind, colour in TOAST_COLORS.items()],
+        f".ogmkdev-toast-info, .ogmkdev-toast-doc, .ogmkdev-toast-template {{ border-left-color: {accent}; }}",
+        *language_css(),
+        ".ogmkdev-toast-title { font-weight: bold; }",
+        ".ogmkdev-toast-doc .ogmkdev-toast-title { font-family: monospace; }",
+        ".ogmkdev-toast-code { font-family: monospace; }",
+        f".ogmkdev-toast-body {{ color: alpha({colors['chrome_text']}, 0.85); }}",
+        # the words of the text that lead on (the types, @see, {@link}) are links in the accent
+        f".ogmkdev-toast-body link, .ogmkdev-toast-body link:link, .ogmkdev-toast-body link:visited {{ color: {accent}; }}",
+        f".ogmkdev-toast-body link:hover {{ background-color: {tint}; }}",
+        f"button.ogmkdev-toast-link {{ {bare} background-color: transparent; border: none; border-radius: 3px; padding: 0 2px; "
+        f"min-height: 0; color: {accent}; }}",
+        "button.ogmkdev-toast-link label { text-decoration: underline; }",
+        f"button.ogmkdev-toast-link:hover {{ background-color: {tint}; }}",
+        ".ogmkdev-toast-links, .ogmkdev-toast-links flowboxchild { padding: 0; margin: 0; min-height: 0; }",
+        ".ogmkdev-toast-trail { margin: 0 3px; }",
         # a notebook has no frame of its own (a theme draws one on a notebook of the class 'frame'): the dividers of the panes and the
         # tab bars have the hairlines
         f"notebook, notebook.frame, notebook > stack {{ {bare} border: none; border-radius: 0; }}",

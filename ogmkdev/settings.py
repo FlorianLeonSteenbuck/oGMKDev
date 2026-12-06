@@ -201,6 +201,8 @@ SCHEMA: Tuple[Setting, ...] = (
     Setting("ogmkdev_cursor_style", "Cursor shape (the extra carets of a multiple selection have it too; an editor "
             "without focus keeps it, dimmed)", "Editor / Cursor", "choice", "line", ("line", "block", "underline")),
     Setting("ogmkdev_cursor_blink", "Cursor blinks", "Editor / Cursor", "choice", "on", ("on", "off")),
+    Setting("ogmkdev_hover_docs", "Documentation next to the mouse: the declaration and the first sentence of its comment while the "
+            "mouse rests on a word, the whole comment when it stays", "Editor / Mouse", "choice", "on", ("on", "off")),
     Setting("ogmkdev_templates", "Code templates of every language (a page of Languages has the templates of one language: a "
             "trigger of lower case letters, digits, - and _; $0 is where the cursor goes, ${name:default} a place to fill in)",
             "Editor / Code templates", "templates", "", prop=TEMPLATES_PROP, ui="templates"),

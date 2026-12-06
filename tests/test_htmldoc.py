@@ -37,6 +37,15 @@ class ParsingBlocksTest(unittest.TestCase):
         self.assertEqual(("return", "int", "The count"), (returns.name, returns.type, returns.text))
         self.assertEqual(("throws", "\\LogicException", "when negative"), (throws.name, throws.type, throws.text))
 
+    def test_a_type_with_a_space_inside_its_brackets_is_one_type(self):
+        doc = H.parse_block("@param array<string, Line> $lines the lines\n@param Closure(int, string): bool $check\n"
+                            "@return array<int, Money> the sums\n@param string $plain the same as before")
+        self.assertEqual([("param", "array<string, Line>", "$lines", "the lines"),
+                          ("param", "Closure(int, string): bool", "$check", ""),
+                          ("return", "array<int, Money>", "", "the sums"),
+                          ("param", "string", "$plain", "the same as before")],
+                         [(tag.name, tag.type, tag.subject, tag.text) for tag in doc.tags])
+
     def test_jsdoc_types_in_braces_and_returns(self):
         doc = H.parse_block("Adds.\n@param {string} sku - the article number\n@returns {number} the new count")
         param, returns = doc.tags

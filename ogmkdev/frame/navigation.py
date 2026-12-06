@@ -1,6 +1,6 @@
 """The frame as the host of the mouse in the editors: the things under it (``things.py``), the timer that takes what it did
 (``pointer.py``), and the few things the frame is asked to do for them: open a place, open it beside, list definitions and usages,
-copy.
+copy, and show the toasts of what the mouse rests on (``toasts.py``).
 
 ``Frame`` is a ``Navigator`` for the things and a ``Host`` for ``Pointers`` by having these methods; nothing is registered.
 """
@@ -14,14 +14,24 @@ from typing import Any, Sequence
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, GLib  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from ogmkdev.kit.interact import Place, Pointer  # noqa: E402
 from . import things  # noqa: E402
 from .howl import PointerEvent  # noqa: E402
 from .pointer import Pointers  # noqa: E402
+from .toasts import ToastPopup  # noqa: E402
 
 POINTER_INTERVAL_MS = 80  # how often the editors are asked what the mouse did: quick enough for an underline that follows it
+
+
+def _widgets(widget):
+    """The widget and all its descendants."""
+    yield widget
+    child = widget.get_first_child()
+    while child is not None:
+        yield from _widgets(child)
+        child = child.get_next_sibling()
 
 
 class NavigationMixin:
@@ -36,7 +46,10 @@ class NavigationMixin:
         surface = self.manage.surface
         surface.provide("file-links", things.file_links_at(self._markup_enabled, self))
         surface.provide("definitions", things.definitions_at(lambda: getattr(self, "index", None), self._markup_enabled, self))
-        self.pointers = Pointers(self.editors, surface, self)
+        # while a dialog is open (the windows facade has it as a modal window) no toast comes up
+        self.toasts = ToastPopup(self._text_area_of, self, lambda: self.manage.windows.modal() is not None,
+                                 pressed=lambda: self.pointers.dismiss())
+        self.pointers = Pointers(self.editors, surface, self, toasts_wanted=self._toasts_wanted)
         self._pointer_source = GLib.timeout_add(POINTER_INTERVAL_MS, self._poll_pointer)
 
     def editor_paths(self) -> list:
@@ -47,6 +60,39 @@ class NavigationMixin:
         if self._pointer_source:
             GLib.source_remove(self._pointer_source)
             self._pointer_source = 0
+        toasts = getattr(self, "toasts", None)
+        if toasts is not None:
+            toasts.close()  # the popover goes before the editor it is parented to
+
+    # ------------------------------------------------------------------------------------------------------- toasts
+
+    def _toasts_wanted(self) -> bool:
+        """Whether the documentation next to the mouse is switched on (``ogmkdev_hover_docs``, for the file that is open)."""
+        path = self.area.current_path()
+        if not path:
+            return True
+        return self._settings_for(path).custom.get("ogmkdev_hover_docs", "on").strip().lower() != "off"
+
+    def _text_area_of(self, path: str):
+        """The widget that the Howl editor of a file draws its text in (the drawing area ``htextview``): a toast is parented to it,
+        and the coordinates of a place are its own. Of several editors of the same file the one the mouse is over."""
+        found = []
+        for page, known in self.area.pages.items():
+            if known == path:
+                found += [widget for widget in _widgets(page) if widget.has_css_class("htextview")]
+        for widget in found:
+            if widget.get_state_flags() & Gtk.StateFlags.PRELIGHT:
+                return widget
+        return found[0] if found else None
+
+    def show_toasts(self, place: Place, toasts: Sequence[Any]) -> None:
+        self.toasts.show(place, toasts)
+
+    def hide_toasts(self, grace: bool = False) -> None:
+        self.toasts.hide(grace)
+
+    def toast_has_pointer(self) -> bool:
+        return self.toasts.visible and self.toasts.has_pointer()
 
     def _poll_pointer(self) -> bool:
         try:

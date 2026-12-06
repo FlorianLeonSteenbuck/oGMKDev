@@ -658,6 +658,29 @@ its name and by the page it is on (*template* lists the templates of every langu
   ![A class name under the mouse is underlined in the colour of links](samples/shop/screenshots/hover-link.png)
 
   ![The same in the dark mode](samples/shop/screenshots/hover-link-dark.png)
+- **Documentation next to the mouse**: while the mouse rests on a word that the index declares (a class, function, method,
+  constant ...) a small box shows the declaration and the first sentence of its doc comment; when the mouse stays, the whole
+  comment: the description, the tags, where the word is declared, and the way on. Every word of that text that leads somewhere is
+  a link, in the colour of links: the types of `@param`, `@return`, `@throws`, `@var` and the like (`array<string, Line>`,
+  `?Shop\Cart|null`), the name after `@see`, `@uses`, `@link` and `@covers`, the `{@link Cart the cart}` of a text, and the
+  supertypes of the declaration. An address (`@see https://...`) opens the browser. A click on a link shows the documentation of what it
+  names in the same box, with Back and Forward at its top, so one can read through the classes; a word with several declarations is
+  a list of them. The buttons below go to the declaration, open it beside, or find its usages. It is the box of the errors and hints
+  too (a red, orange or grey stripe) and of the preview of a code template. It has the font of the desktop (the declaration and the
+  code in it are monospace); it stays while the mouse is in it, goes a moment after the mouse has left the word and the box, and
+  does not show while a dialog is open.
+  `ogmkdev_hover_docs = off` (Settings > Editor > Mouse) switches it off. The boxes are of `ogmkdev/kit/interact.py` (`Toast`, `Ref`,
+  `Link`, `Trail`); `ogmkdev/frame/documentation.py` makes the documentation ones (it knows no toolkit) and `ogmkdev/frame/toasts.py`
+  draws them.
+- **A colour for every language**: the tab of a file has a stripe on its top edge in the colour of the language of the file (a thin,
+  dimmer one on a tab that is behind, a thick one on the tab that is shown), and the box of the documentation of a declaration has
+  its stripe in the colour of the language of the declaration, so a PHP class, its SQL table and its TypeScript client are told apart at
+  a glance. Every language of the settings has its own colour, and so has every dialect of SQL (`sql_mysql`, `sql_mariadb`,
+  `sql_mssql`, `sql_postgresql`, `sql_oracle`, `sql_apache_hive`); a file of plain text has no stripe. The language is the one the
+  frame finds for the file (`ogmkdev_language` of EditorConfig first, then the compound extension such as `.mysql.sql` or
+  `.twig.html`, the extension and the first line), so a file saved under another name changes its stripe. The colours are in
+  `ogmkdev/langcolors.py`: the same in the light and the dark mode, chosen so that no two look alike and each stands out from the
+  chrome of every palette (`tests/test_langcolors.py` checks both).
 - **Element menu** (Ctrl+right-click on an element in an XML, SVG or HTML file): the CSS selectors and the XPath
   expressions of the element (unique, explicit, implicit, full), its id, class and tag, and its location. A click
   copies the entry. `ogmkdev_markup_inspection = off` switches the element parts off; the outline of a script

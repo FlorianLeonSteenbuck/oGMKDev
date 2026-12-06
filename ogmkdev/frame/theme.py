@@ -7,7 +7,7 @@ style names) that is registered and selected in the editor (see HOWL_EMBED_THEME
 from __future__ import annotations
 
 import os
-from typing import Dict
+from typing import Dict, Tuple
 
 from .. import theme as palettes
 
@@ -88,9 +88,23 @@ def tone_css(mode: str, colors: Dict[str, str]) -> list:
             for name, colour in tone_colours(mode, colors).items()]
 
 
-def frame_css(mode: str, scheme: str) -> str:
+def ui_font_rule(family: str = "", points: float = 0.0) -> str:
+    """The rule that gives a toast the font of the desktop, the one of the menus and the trees. A toast is a popover that hangs on
+    the text of the editor, and a popover inherits the font of what it hangs on: the monospace font of the editor, which the card
+    must not keep (the places that are code, the signature of a declaration and the text of a template, say so themselves).
+    Without the font of the desktop it goes back to the default of GTK."""
+    if not family:
+        return ".ogmkdev-toast { font-family: initial; font-size: initial; }"
+    size = f" font-size: {points:g}pt;" if points > 0 else ""
+    return f'.ogmkdev-toast {{ font-family: "{family}";{size} }}'
+
+
+def frame_css(mode: str, scheme: str, ui_font: Tuple[str, float] = ("", 0.0)) -> str:
+    """The CSS of the frame: the palette's rules and those of the chrome of the frame. ``ui_font`` is the family and the size in
+    points of the font of the desktop (``window.desktop_font``)."""
     colors = palettes.palette(mode, scheme)
     return palettes.css(colors) + "\n" + "\n".join([
+        ui_font_rule(*ui_font),
         f".ogmkdev-frame .ogmkdev-statusbar {{ background-color: {colors['chrome']}; "
         f"color: {colors['chrome_text']}; padding: 3px 8px; border-top: 1px solid {colors['chrome_border']}; }}",
         f".ogmkdev-frame .ogmkdev-toolbar {{ background-color: {colors['chrome']}; padding: 2px 4px; "

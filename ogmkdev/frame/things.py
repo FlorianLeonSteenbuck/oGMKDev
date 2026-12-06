@@ -13,7 +13,9 @@ declarations of that language are what the index is asked for, and the paths tha
 the PHP of the file only.
 
 This module knows no toolkit. What a thing cannot answer with a plain reaction (a list of definitions, a pane beside the
-editor, the clipboard) it asks of a ``Navigator``, which the frame is.
+editor, the clipboard) it asks of a ``Navigator``, which the frame is. What a word says while the mouse rests on it (its
+declaration and the doc comment above it, the words of that comment that lead on) is made by ``documentation.py``, and shown by
+``toasts.py``.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ except ImportError:  # pragma: no cover
 from .. import injection, languages, markup, php_paths
 from ..index import PHP_EXTENSIONS
 from ..kit.interact import Do, Go, Place, Pointer, Spanning, Toast
+from .documentation import Documentation
 
 
 class Navigator(Protocol):
@@ -56,16 +59,24 @@ class Navigator(Protocol):
 class Definition(Spanning):
     """A word that the index knows declarations of (a class, a function, a method, an id). Ctrl+click goes to the declaration,
     or shows the list of them when there are several; a middle click opens the declaration beside the editor. The context menu
-    of the word has both and the usages."""
+    of the word has both and the usages. While the mouse rests on it the word shows its declaration and the first sentence of
+    its doc comment (``hover``), and when the mouse stays the whole comment, with a way on to the types it names (``dwell``)."""
 
     priority = 0
 
     def __init__(self, path: str, line: int, start: int, end: int, word: str, symbols: Sequence[Any],
-                 navigator: Navigator) -> None:
+                 navigator: Navigator, documentation: Optional[Documentation] = None) -> None:
         self.path, self.line, self.start, self.end = path, line, start, end
         self.word = word
         self.symbols = list(symbols)
         self._navigator = navigator
+        self._documentation = documentation
+
+    def hover(self, pointer_: Pointer):
+        return self._documentation.short(self.word, self.symbols) if self._documentation is not None else None
+
+    def dwell(self, pointer_: Pointer):
+        return self._documentation.whole(self.word, self.symbols) if self._documentation is not None else None
 
     def ctrl_click(self, pointer_: Pointer):
         if len(self.symbols) == 1:
@@ -158,6 +169,12 @@ def definitions_at(index_of: Callable[[], Any], markup_enabled: Callable[..., bo
     The question is only asked when the word has declarations. A place in a part of the file that is written in another
     language is asked for the declarations of that language only."""
 
+    def lookup(name: str) -> List[Any]:
+        index = index_of()
+        return index.definitions(name) if index is not None else []
+
+    documentation = Documentation(lookup, navigator)
+
     def provide(place: Place) -> List[Definition]:
         if not place.word:
             return []
@@ -176,7 +193,8 @@ def definitions_at(index_of: Callable[[], Any], markup_enabled: Callable[..., bo
             found = [symbol for symbol in found if symbol.kind not in ("id", "declaration")]
         if not found:
             return []
-        return [Definition(place.path, place.line, place.word_start, place.word_end, place.word, found, navigator)]
+        return [Definition(place.path, place.line, place.word_start, place.word_end, place.word, found, navigator,
+                           documentation)]
 
     return provide
 

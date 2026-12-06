@@ -119,6 +119,20 @@ def python_docstrings(text: str) -> Dict[int, str]:
 
 # ---------------------------------------------------------------- parsing a block
 
+def _type_token(rest: str) -> Tuple[str, str]:
+    """(the type, what follows it) of a PHPDoc line: the first word, and more of the line while a bracket of the type is open
+    (``array<string, Line> $lines`` has a space inside its type)."""
+    depth = 0
+    for index, char in enumerate(rest):
+        if char in "<({":
+            depth += 1
+        elif char in ">)}":
+            depth -= 1
+        elif char.isspace() and depth <= 0 and not rest[:index].endswith(":"):  # (`Closure(int): bool` goes on after its colon)
+            return rest[:index], rest[index:].strip()
+    return rest, ""
+
+
 def _param_parts(rest: str) -> Tuple[str, str, str]:
     """(type, name, text) of a @param or @property: PHPDoc ``type $name text``, JSDoc ``{type} name - text``."""
     match = JS_TYPE.match(rest)
@@ -128,13 +142,14 @@ def _param_parts(rest: str) -> Tuple[str, str, str]:
         text = words[1] if len(words) > 1 else ""
         return match.group(1).strip(), subject, re.sub(r"^-\s*", "", text).strip()
 
-    words = rest.split(None, 2)
-    if len(words) >= 2 and PHP_SUBJECT.match(words[1]):
-        return words[0], words[1], words[2] if len(words) > 2 else ""
-    if words and PHP_SUBJECT.match(words[0]):
-        return "", words[0], rest[len(words[0]):].strip()
-    if words:
-        return "", words[0].strip("[]"), rest[len(words[0]):].strip()
+    first, remainder = _type_token(rest)
+    after = remainder.split(None, 1)
+    if after and PHP_SUBJECT.match(after[0]):
+        return first, after[0], after[1] if len(after) > 1 else ""
+    if first and PHP_SUBJECT.match(first):
+        return "", first, remainder
+    if first:
+        return "", first.strip("[]"), remainder
     return "", "", ""
 
 
@@ -143,10 +158,8 @@ def _return_parts(rest: str) -> Tuple[str, str]:
     match = JS_TYPE.match(rest)
     if match:
         return match.group(1).strip(), match.group(2).strip()
-    words = rest.split(None, 1)
-    if not words:
-        return "", ""
-    return words[0], words[1] if len(words) > 1 else ""
+    first, remainder = _type_token(rest)
+    return first, remainder
 
 
 def _make_tag(name: str, rest: str) -> Tag:
@@ -281,6 +294,52 @@ def _entries_for(path: str, symbols: List[Symbol]) -> List[Entry]:
             doc = parse_block(raw) if raw else None
         entries.append(Entry(symbol, signature, doc))
     return entries
+
+
+class _Sources:
+    """The files that were read for a tip on a declaration (the mouse rests on a word): the lines, and for a Python file the
+    docstrings, kept while the file stays as it is, so that a tip on the next word of a file does not read and parse it again."""
+
+    LIMIT = 16
+
+    def __init__(self) -> None:
+        self._files: Dict[str, Tuple[Tuple[int, int], List[str], Dict[int, str]]] = {}
+
+    def of(self, path: str) -> Tuple[List[str], Dict[int, str]]:
+        try:
+            stat = os.stat(path)
+            stamp = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            return [], {}
+        known = self._files.pop(path, None)  # (re)inserted last: the oldest read is dropped first
+        if known is None or known[0] != stamp:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()
+            except OSError:
+                return [], {}
+            known = (stamp, text.splitlines(), python_docstrings(text) if path.endswith(PYTHON_SUFFIXES) else {})
+        self._files[path] = known
+        while len(self._files) > self.LIMIT:
+            del self._files[next(iter(self._files))]
+        return known[1], known[2]
+
+
+_SOURCES = _Sources()
+
+
+def entry_of(symbol: Symbol) -> Entry:
+    """The declaration of one symbol with the doc comment above it (None when it has none), read from its file as the file is
+    now: what a tip shows while the mouse rests on a word. ``export`` reads a file once for all its symbols instead."""
+    lines, docstrings = _SOURCES.of(symbol.file)
+    if not 0 < symbol.line <= len(lines):  # the file is gone, or shorter than it was when the index read it
+        return Entry(symbol, symbol.name, None)
+    signature = lines[symbol.line - 1].strip()
+    if symbol.file.endswith(PYTHON_SUFFIXES):
+        raw = docstrings.get(symbol.line)
+        return Entry(symbol, signature, parse_python_docstring(raw) if raw else None)
+    raw = block_above(lines, symbol.line)
+    return Entry(symbol, signature, parse_block(raw) if raw else None)
 
 
 # ---------------------------------------------------------------- HTML

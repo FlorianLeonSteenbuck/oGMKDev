@@ -11,6 +11,11 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
+from .. import langcolors  # noqa: E402
+
+TAB_CLASS = "ogmkdev-tab"                 # the box that is the tab of a file: its name and its close button
+PANE_CLASS = "ogmkdev-editor-pane"        # a pane of the editor area: its tabs are the ones of files, and are striped by language
+
 
 class Slot(Gtk.Box):
     """A place in the layout that holds one child: a pane or a split (Gtk.Paned)."""
@@ -42,6 +47,8 @@ class EditorArea:
         self.panes: List[Gtk.Notebook] = []
         self.pages: Dict[Gtk.Widget, Optional[str]] = {}   # Howl page widget -> file path
         self.labels: Dict[Gtk.Widget, Gtk.Label] = {}      # Howl page widget -> the name on its tab
+        self.tabs: Dict[Gtk.Widget, Gtk.Box] = {}          # Howl page widget -> its tab (the box that has the name and the close button)
+        self.languages: Dict[Gtk.Widget, str] = {}         # Howl page widget -> the key of the language its tab is striped with
         self.active: Optional[Gtk.Notebook] = None
         self.slots: Dict[Gtk.Notebook, Slot] = {}
         first = self._new_pane()
@@ -53,6 +60,7 @@ class EditorArea:
 
     def _new_pane(self) -> Gtk.Notebook:
         notebook = Gtk.Notebook()
+        notebook.add_css_class(PANE_CLASS)
         notebook.set_scrollable(True)
         notebook.set_group_name("ogmkdev-editors")
         notebook.connect("page-removed", self._on_page_removed)
@@ -167,6 +175,9 @@ class EditorArea:
             self.frame.publish_templates(path)
         title = os.path.basename(path) if path else "untitled"
         tab = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        tab.add_css_class(TAB_CLASS)
+        self.tabs[page] = tab
+        self.mark_language(page, path)
         label = Gtk.Label(label=title)
         self.labels[page] = label
         tab.append(label)
@@ -209,6 +220,8 @@ class EditorArea:
     def _on_page_removed(self, notebook: Gtk.Notebook, child: Gtk.Widget, _index: int) -> None:
         self.pages.pop(child, None)
         self.labels.pop(child, None)
+        self.tabs.pop(child, None)
+        self.languages.pop(child, None)
         if notebook.get_n_pages() == 0 and len(self.panes) > 1:
             self.active = notebook
             self.close_active_pane()
@@ -220,7 +233,22 @@ class EditorArea:
         label = self.labels.get(page)
         if label is not None:
             label.set_text(os.path.basename(path))
+        self.mark_language(page, path)  # the file may be of another language under its new name
         self.frame.track_history(path)  # the state it was saved in is the baseline
+
+    def mark_language(self, page: Gtk.Widget, path: Optional[str]) -> str:
+        """The tab of a page is striped in the colour of the language of its file (the class of the language, which the style rules
+        of ``ogmkdev/theme.py`` give a colour); a buffer that has no file, and plain text, have no stripe. The key of the language,
+        ``text`` when it has none."""
+        key = langcolors.key_of(path, self.frame._settings_for(path).custom) if path else langcolors.TEXT
+        tab = self.tabs.get(page)
+        known = self.languages.get(page)
+        if known and known != langcolors.TEXT and tab is not None:
+            tab.remove_css_class(langcolors.css_class(known))
+        if key != langcolors.TEXT and tab is not None:
+            tab.add_css_class(langcolors.css_class(key))
+        self.languages[page] = key
+        return key
 
     def current_page(self) -> Optional[Gtk.Widget]:
         """The tab that is shown in the active pane (its page widget), None when there is none."""

@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import os
 import time
-from typing import NamedTuple, Optional, Sequence, Union
+from typing import NamedTuple, Optional, Sequence, Tuple, Union
 
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ogmkdev import __version__, buildinfo, filetemplates, index as index_module, newclass, projects, scaffold  # noqa: E402
 from ogmkdev.settings import (ATTACHED_KEY, SETTINGS_BY_KEY, SettingsStore, appearance_mode, folder_list,  # noqa: E402
@@ -89,6 +89,16 @@ TOOLBAR = (
 _frame_provider: Optional[Gtk.CssProvider] = None
 
 
+def desktop_font() -> Tuple[str, float]:
+    """The family and the size in points of the font that the desktop sets for its interface ('Cantarell 11'); ('', 0.0) when it
+    names none."""
+    settings = Gtk.Settings.get_default()
+    description = Pango.FontDescription.from_string((settings.get_property("gtk-font-name") if settings else "") or "")
+    family = (description.get_family() or "").split(",")[0].strip()
+    size = description.get_size() / Pango.SCALE
+    return family, (size * 0.75 if description.get_size_is_absolute() else size)  # an absolute size is in pixels
+
+
 def install_frame_css(mode: str, scheme: str) -> None:
     """The frame's colours from the palette of ``mode`` and ``scheme`` (ogmkdev/theme.py)."""
     global _frame_provider
@@ -97,7 +107,7 @@ def install_frame_css(mode: str, scheme: str) -> None:
         _frame_provider = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(display, _frame_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
         icons.install(display)  # the icons come from the theme of the frame, not from the system's
-    _frame_provider.load_from_string(theme.frame_css(mode, scheme))
+    _frame_provider.load_from_string(theme.frame_css(mode, scheme, desktop_font()))
 
 
 def theme_folder() -> str:
