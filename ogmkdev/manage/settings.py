@@ -20,7 +20,7 @@ from ..kit import Failure, failed
 from ..kit.settings import Layers, Option, Options
 
 KIND_OF = {"choice": "choice", "int": "int", "bool": "bool", "color": "color", "text": "text", "pairs": "text",
-           "folders": "list", "list": "list", "rules": "list", "templates": "list"}
+           "folders": "list", "list": "list", "rules": "list", "templates": "list", "connections": "list"}
 
 
 def option_of(setting: program_settings.Setting) -> Option:

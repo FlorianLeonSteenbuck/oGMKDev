@@ -258,6 +258,18 @@ ICONS: Dict[str, Dict[str, Callable[[], Icon]]] = {
     # ------------------------------------------------------------------ the tree
     "places": {
         "folder-symbolic": lambda: [shape(outline(FOLDER), True)],
+        # the Staging tool shows machines, pods and containers instead of folders: a rack with its lights, a capsule that holds two
+        # boxes, and a cube
+        "ogmkdev-machine-symbolic": lambda: [
+            shape(box_outline(1.5, 1.5, 13, 5.5), True), shape(box_outline(1.5, 9, 13, 5.5), True),
+            shape(disc(4.6, 4.25, 0.9)), shape(disc(4.6, 11.75, 0.9)),
+            shape(line([(8, 4.25), (12, 4.25)], 1.2)), shape(line([(8, 11.75), (12, 11.75)], 1.2))],
+        "ogmkdev-pod-symbolic": lambda: [
+            shape(box(1, 3.5, 14, 9, 4) + box(2.5, 5, 11, 6, 2.5), True),
+            shape(box(4.4, 6.4, 3.2, 3.2, 0.6)), shape(box(8.4, 6.4, 3.2, 3.2, 0.6))],
+        "ogmkdev-container-symbolic": lambda: [
+            shape(outline([(8, 1.3), (14.2, 4.65), (14.2, 11.35), (8, 14.7), (1.8, 11.35), (1.8, 4.65)]), True),
+            shape(line([(2.7, 5.15), (8, 8), (13.3, 5.15)], LINE)), shape(line([(8, 8), (8, 13.6)], LINE))],
         "ogmkdev-loose-symbolic": lambda: [
             shape(line([(8, 1.6), (8, 7)], STROKE)), shape(line([(4.6, 4.2), (8, 7.6), (11.4, 4.2)], STROKE)),
             shape(line([(1.8, 8.6), (1.8, 14), (14.2, 14), (14.2, 8.6), (11, 8.6), (10, 10.8), (6, 10.8), (5, 8.6), (1.8, 8.6)],

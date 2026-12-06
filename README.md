@@ -60,7 +60,7 @@ grammar or language server. Every language here is implemented in this repositor
   `Manage.contexts`); the frame builds its GTK menus, the actions with their accelerators and the right-click menu of the
   editor from that kit, so an entry added to the kit is a menu entry like the others (see *Extending the menus*). The toolbar is
   the table `TOOLBAR` (`ogmkdev/frame/window.py`). The Tools menu groups its entries in submenus: Navigate, New Component,
-  Index, Tests and Git; Edit has the submenu Multiple Cursors.
+  Index, Tests, Git and Staging; Edit has the submenu Multiple Cursors.
 - **Icons** come from a theme of our own, `ogmkdev/icons/ogmkdev`, and never from the icon theme of the system, so the frame looks
   the same on every desktop and platform. They are flat symbolic SVGs: GTK paints a symbolic icon in the colour of its widget, so
   one file is dark on the light palette and light on the dark one. The toolbar gives an icon the colour of its role, taken from the
@@ -390,6 +390,45 @@ project folder in each of the paths and arguments.
   ![The Services tab: the index build three steps of ten along, the watcher, the process of a run configuration, a runner that finished and one that runs](samples/shop/screenshots/services.png)
 
   ![The same in the dark mode](samples/shop/screenshots/services-dark.png)
+- **Staging** (Tools > Staging > Show Staging, the Staging tab): one or several machines, each reached through its Podman socket
+  (`podman system service`), with what runs on them. The tab is the tree element of the project explorer
+  (`ogmkdev/frame/explorer_tree.py`, which the explorer of File Tree is made of too), but its rows are no folders: a machine has a
+  rack for its symbol, below it the categories *Pods* and *Containers* with a capsule and a cube, and a pod holds its containers.
+  A row says in words what it is (`running`, `exited (1)`, `paused`, `created`) in the colour of its state, and the check mark
+  of the last column is *running*: a click on it starts what is stopped and stops what runs, as do the buttons Start and Stop for
+  the selected row and Tools > Staging > Start Selected and Stop Selected. **Starting and stopping is all the tool does to a
+  machine**: it removes, kills, pauses, restarts and pulls nothing, and shows no logs (a stop gives a container ten seconds to end).
+  The bar above the tree has the sentence about the selected row (the image, the ports, how long it has run) and how many
+  machines answer. A machine that does not answer is one row with the reason under it, and the others are shown; a row of the
+  settings that is no connection is told under the tree.
+
+  The machines are the rows of `ogmkdev_staging_connections` (Settings > Project Settings... > Staging / Machines, *Add a
+  machine*; in Settings > Preferences they are the machines of every project that has none of its own), each a `NAME=ADDRESS`; the
+  address is one of
+
+  | Address | The machine |
+  |---|---|
+  | `unix`, `default` | the Podman socket of the user (`$XDG_RUNTIME_DIR/podman/podman.sock`, `/run/podman/podman.sock` for root) |
+  | `/path/podman.sock`, `~/path`, `unix:///path` | another socket of this computer |
+  | `ssh://[user@]host[:port]/path/podman.sock[?identity=KEYFILE]` | the socket of another computer, through a tunnel (`ssh -L`) that the tool makes and ends |
+  | `tcp://host:port` (or `http://`) | the API on a port; **not encrypted** |
+
+  **No secret is kept anywhere.** A connection has no password: an address with `user:password@`, an option such as `password`,
+  `token` or `key`, and `https://` are refused, with a reason that never repeats the secret, by the settings dialog and also when
+  a file that was written by hand is read. ssh runs with `BatchMode=yes`, so it never asks: the keys are those of the ssh agent
+  or the key file that `?identity=` names (only its path is kept), and a host that wants more is a machine that is unreachable.
+  Everything said over `tcp://` can be read and changed on the way: use it on a trusted network, and ssh for the rest.
+
+  The machines are asked in a thread of their own (`StagingService` in `ogmkdev/staging.py`, no GTK), all at once, so a slow
+  machine or a tunnel that is being made never holds the window: when the tab is shown, by Refresh, after every start and stop,
+  and every `ogmkdev_staging_refresh` seconds (15; 0: only when told) while the tab is on top; a machine may take
+  `ogmkdev_staging_timeout` seconds (8). A refresh keeps the selected row and the rows that were closed. The service is one of the
+  Services tab (`staging`): Start asks the machines, Stop gives up what is not done. The Podman client (`ogmkdev/podman.py`) speaks
+  the libpod API over the socket with the standard library only, and asks in the version the service says it has.
+
+  ![The Staging tab: two machines with their pods and containers, and one that does not answer](samples/shop/screenshots/staging.png)
+
+  ![The same in the dark mode](samples/shop/screenshots/staging-dark.png)
 - The inspection of a project is Tools > Index > Inspect Project; it covers every folder of the project that is shown. The hidden
   folders are inspected with Tools > Index > Inspect Project and Hidden Folders, or by `ogmkdev_inspect_hidden = on`.
 - **Background services** (Run tab): a configuration started from the Run tab runs in a process group of its own.
@@ -439,6 +478,7 @@ the same text as before, so nothing in an existing `.editorconfig` changes.
 | `rules` | rows of a name and a role, buttons that move a row up and down | the folder rules (the first row that fits wins, so the order counts) |
 | `pairs` | rows of a keyword and a priority | the TODO keywords |
 | `folders` | the attached folders, *Attach a folder...* | the folders attached to the project |
+| `connections` | rows of a name and an address, *Add a machine* | the machines of the Staging tab (a row with a password is refused) |
 | `check`, `entry` | a check box, a text line | a setting that names it; `entry` is the control of a plain text |
 
 ![The same controls in the dark mode](samples/shop/screenshots/settings-controls-dark.png)
@@ -777,6 +817,8 @@ thing through the real keys (xdotool on Xvfb).
 | `ogmkdev/settings.py` | the settings schema (key, label, category, kind, default, UI reference), the panels, and how a text becomes a typed value; no GTK |
 | `ogmkdev/othersettings/` | OtherSettings, ported from the Java library: typed providers (`SettingsTyp`), the settings that hold them |
 | `ogmkdev/frame/services_tab.py`, `services_view.py` | the Services tab: the services of the frame adopted into the service manager, and the table with its own bar cell |
+| `ogmkdev/podman.py`, `ogmkdev/staging.py` | the Staging tool without a window: the connections (unix, ssh tunnel, tcp; no secret kept), the Podman client (list, start, stop), and the machines with their pods and containers, asked by a service |
+| `ogmkdev/frame/explorer_tree.py`, `staging_view.py`, `staging_tab.py` | the tree element of the explorer, taken out of it; the Staging tab built on it, and its service and menu entries in the frame |
 | `ogmkdev/frame/settings_dialog.py`, `setting_controls.py` | the settings dialog and the UI references it knows (`register_ui`); the list as rows, the buttons side by side and the style preview |
 | `ogmkdev/document.py` | document model (text, settings, language, diagnostics), no GUI |
 | `ogmkdev/highlight.py` | highlighting spans from our own tokenizers, tag styles |
@@ -839,4 +881,8 @@ System packages: `python3-gi`, `python3-gi-cairo` (`python3-gobject-cairo` on op
   installed); Maven and Gradle are detected but not run here (they need the network for their dependencies).
 - KDevelop: the launch configurations of a project file and the projects of the sessions are imported. KDevelop's
   `kdeveloprc` (window layout only) is not, because ogmkdev has no setting for it.
+- Staging: the Podman client was run against a real Podman 4.9.3 API service (rootless, on this computer's socket) and is tested
+  against a fake service that answers with the same shapes (`tests/fake_podman.py`). The ssh tunnel is tested with a stand-in for
+  `ssh` (it links the sockets and writes down how it was called), not against an ssh server; the pods of a Podman older than 4.0 and
+  a service behind TLS are not known. The tool starts and stops; it does not build, push or deploy to the machines.
 - A crash with SIGABRT (seen once, not reproduced) is not explained yet.

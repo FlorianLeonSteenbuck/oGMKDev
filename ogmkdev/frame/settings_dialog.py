@@ -35,7 +35,7 @@ from ..settings import (ATTACHED_KEY, Panel, Setting, SettingsStore, build_model
                         rows_of, search, set_model_text, text_of_rows, ui_of)
 from .explorer import FolderExplorer  # noqa: E402
 from .panels import _scrolled  # noqa: E402
-from .setting_controls import (ListEditor, PairRow, RuleRow, Segmented, StylePreview, SwitchList, TemplateRow,  # noqa: E402
+from .setting_controls import (ConnectionRow, ListEditor, PairRow, RuleRow, Segmented, StylePreview, SwitchList, TemplateRow,  # noqa: E402
                                TextRow, icon_button)
 
 DIM_CSS = "dim-label"
@@ -344,6 +344,11 @@ class SettingsDialog(Gtk.Window):
         """The folder rules: a name and a role for each row, in the order they are tried (the first that fits wins)."""
         return self._rows_control(setting, RuleRow(setting.choices, choice_label, "folder name or pattern"), ordered=True)
 
+    def _ui_connections(self, setting: Setting) -> Gtk.Widget:
+        """The machines of the Staging tool: a name and the address of the Podman socket for each, and "Add a machine". A row that is no
+        connection (a password in it, a name twice) is not taken into the settings: the line under the page says why."""
+        return self._rows_control(setting, ConnectionRow(), add_label="Add a machine")
+
     def _ui_pairs(self, setting: Setting) -> Gtk.Widget:
         """The TODO keywords: a keyword and a priority for each row."""
         return self._rows_control(setting, PairRow("keyword"))
@@ -540,6 +545,7 @@ for _name, _build, _wide in (
         ("segmented", SettingsDialog._ui_segmented, False), ("colour", SettingsDialog._ui_colour, False),
         ("entry", SettingsDialog._ui_entry, False), ("rows", SettingsDialog._ui_rows, True),
         ("rules", SettingsDialog._ui_rules, True), ("pairs", SettingsDialog._ui_pairs, True),
+        ("connections", SettingsDialog._ui_connections, True),
         ("folders", SettingsDialog._ui_folders, True), ("explorer", SettingsDialog._ui_explorer, True),
         ("textstyle", SettingsDialog._ui_textstyle, True), ("templates", SettingsDialog._ui_templates, True),
         ("builtins", SettingsDialog._ui_builtins, True)):

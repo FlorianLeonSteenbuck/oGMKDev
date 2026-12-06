@@ -38,6 +38,7 @@ from .structure import StructureMixin  # noqa: E402
 from .preview import PreviewMixin  # noqa: E402
 from .testview import TestsMixin  # noqa: E402
 from .services_tab import ServicesMixin  # noqa: E402
+from .staging_tab import StagingMixin  # noqa: E402
 from .dock import DEFAULT_EDITOR_HEIGHT, DEFAULT_LEFT_WIDTH, DockMixin  # noqa: E402
 from .navigation import NavigationMixin  # noqa: E402
 from .files import HIDDEN_NAMES, FilesMixin  # noqa: E402
@@ -105,7 +106,7 @@ def theme_folder() -> str:
 
 
 class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin, TabsMixin, PanelsMixin, TestsMixin,
-            ServicesMixin, DockMixin, NavigationMixin, FilesMixin, Gtk.ApplicationWindow):
+            ServicesMixin, StagingMixin, DockMixin, NavigationMixin, FilesMixin, Gtk.ApplicationWindow):
     _edge_key: Optional[tuple] = None
     _loose_ref: Optional[Gtk.TreeRowReference] = None  # the tree entry 'Loose files', as a row reference
     def __init__(self, app: Gtk.Application, folder: str, files: Sequence[str] = (),
@@ -254,6 +255,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._build_index_view()
         self._build_resources_view()
         self._build_services_view()
+        self._build_staging_view()
 
     def show_run_tab(self) -> None:
         self.show_tool("run")
@@ -901,6 +903,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
             GLib.source_remove(self._resources_source)
             self._resources_source = 0
         self._stop_services_timer()
+        self._stop_staging()
         self.stop_services()  # a background service of the Run tab does not outlive the frame
         self.shutdown_background()  # the index build ends with the window: no build starts afterwards
         self._return_tool_tabs()  # the tabs that were torn out of the frame come back before it closes

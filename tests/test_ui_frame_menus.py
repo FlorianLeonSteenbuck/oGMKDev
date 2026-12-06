@@ -40,7 +40,7 @@ class MenuTableTests(unittest.TestCase):
 
     def test_the_tools_menu_groups_its_entries_in_submenus(self):
         tools = dict(MENUS)["Tools"]
-        self.assertEqual(["Navigate", "New Component", "Index", "Tests", "Git"],
+        self.assertEqual(["Navigate", "New Component", "Index", "Tests", "Git", "Staging"],
                          [entry.label for entry in tools if isinstance(entry, Group)])
         outside = [entry for entry in tools if entry is not None and not isinstance(entry, Group)]
         self.assertLessEqual(len(outside), 3, "the Tools menu keeps few entries outside its submenus")

@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from dataclasses import replace
 
-from ogmkdev.settings import ATTACHED_KEY, PANELS, PHP_VERSIONS, SCHEMA, SETTINGS_BY_KEY, Panel, SettingsStore, ui_of
+from ogmkdev.settings import (ATTACHED_KEY, PANELS, PHP_VERSIONS, SCHEMA, SETTINGS_BY_KEY, STAGING_KEY, Panel, SettingsStore,
+                              ui_of)
 from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, pump_until, walk
 
 if GTK_AVAILABLE:
@@ -22,7 +23,7 @@ if GTK_AVAILABLE:
     CONTROL_OF_UI = {"switch": Gtk.Switch, "check": Gtk.CheckButton, "spin": Gtk.SpinButton, "dropdown": Gtk.DropDown,
                      "segmented": Segmented, "colour": COLOUR_BUTTON, "entry": Gtk.Entry, "rows": ListEditor,
                      "rules": ListEditor, "pairs": ListEditor, "folders": Gtk.Box, "templates": ListEditor,
-                     "builtins": SwitchList}
+                     "builtins": SwitchList, "connections": ListEditor}
 
 TODO_DEFAULT = "FIXME:1,XXX:2,HACK:2,TODO:3,NOTE:5"
 
@@ -244,6 +245,55 @@ class SettingsDialogTests(unittest.TestCase):
         spin.set_value(4)
         self.assertEqual(dialog.values()["ogmkdev_todo_keywords"], "FIXME:1,XXX:2,HACK:2,TODO:4,NOTE:5")
 
+    def test_the_machines_of_staging_are_a_name_and_an_address_each(self):
+        self.store.apply("project", {STAGING_KEY: "eu=ssh://deploy@eu.example.com/run/podman.sock; lab=tcp://10.0.0.5:8888"})
+        dialog = self.open_dialog(select="Staging / Machines")
+        self.assertEqual(["ogmkdev_staging_connections", "ogmkdev_staging_refresh", "ogmkdev_staging_timeout"], dialog.shown_keys())
+        editor = dialog._rows[STAGING_KEY][1]
+        self.assertIsInstance(editor, ListEditor)
+        self.assertEqual(editor.rows(), ["eu=ssh://deploy@eu.example.com/run/podman.sock", "lab=tcp://10.0.0.5:8888"])
+        name, address = editor._rows[1].parts.widgets
+        self.assertEqual(("lab", "tcp://10.0.0.5:8888"), (name.get_text(), address.get_text()))
+        self.assertEqual("Add a machine", editor.add_button.get_tooltip_text())
+        editor.add("dev=unix", focus=False)  # the socket of the user, wherever it is
+        self.assertEqual(dialog.values()[STAGING_KEY],
+                         "eu=ssh://deploy@eu.example.com/run/podman.sock; lab=tcp://10.0.0.5:8888; dev=unix")
+        dialog.save()
+        self.assertEqual(SettingsStore(self.project).read("project")[STAGING_KEY],
+                         "eu=ssh://deploy@eu.example.com/run/podman.sock; lab=tcp://10.0.0.5:8888; dev=unix")
+
+    def test_a_machine_with_a_password_is_refused_with_its_reason_and_the_old_value_stays(self):
+        self.store.apply("project", {STAGING_KEY: "eu=unix:///run/user/1000/podman/podman.sock"})
+        dialog = self.open_dialog(select="Staging / Machines")
+        editor = dialog._rows[STAGING_KEY][1]
+        name, address = editor._rows[0].parts.widgets
+        address.set_text("ssh://deploy:hunter2@eu.example.com/run/podman.sock")
+        message = dialog.message.get_text()
+        self.assertIn("a connection holds no password", message)
+        self.assertNotIn("hunter2", message, "the reason never repeats the secret")
+        self.assertEqual("eu=unix:///run/user/1000/podman/podman.sock", dialog.values()[STAGING_KEY])
+        dialog.save()
+        self.assertEqual("eu=unix:///run/user/1000/podman/podman.sock", SettingsStore(self.project).read("project")[STAGING_KEY])
+        with open(self.store.path_for("project"), encoding="utf-8") as handle:
+            self.assertNotIn("hunter2", handle.read(), "no secret reaches a settings file by the dialog")
+        address.set_text("ssh://deploy@eu.example.com/run/podman.sock?identity=/home/deploy/.ssh/eu")
+        self.assertEqual("", dialog.message.get_text())
+        self.assertEqual("eu=ssh://deploy@eu.example.com/run/podman.sock?identity=/home/deploy/.ssh/eu", dialog.values()[STAGING_KEY])
+
+    def test_a_machine_with_tls_a_bad_name_or_a_name_twice_is_refused(self):
+        dialog = self.open_dialog(select="Staging / Machines")
+        editor = dialog._rows[STAGING_KEY][1]
+        for row, reason in (("eu=https://eu.example.com/podman", "TLS"), ("bad name=unix", "is no name for a connection"),
+                            ("eu=unix", ""), ("eu=tcp://10.0.0.5:8888", "a connection of this name already")):
+            editor.add(row, focus=False)
+            if reason:
+                self.assertIn(reason, dialog.message.get_text(), row)
+            else:
+                self.assertEqual("", dialog.message.get_text(), row)
+            if reason:
+                editor.remove(editor._rows[-1])
+        self.assertEqual("eu=unix", dialog.values()[STAGING_KEY])
+
     # ------------------------------------------------------------ the control of each UI reference
 
     def test_every_setting_is_shown_with_the_control_of_its_reference(self):
@@ -258,7 +308,7 @@ class SettingsDialogTests(unittest.TestCase):
                 self.assertIsInstance(dialog._rows[key][1], CONTROL_OF_UI[reference], f"{key} ({reference})")
                 seen.add(reference)
         self.assertEqual(seen, {"switch", "spin", "segmented", "dropdown", "colour", "rows", "rules", "pairs", "folders",
-                                "templates", "builtins"})
+                                "templates", "builtins", "connections"})
 
     def test_a_choice_that_is_on_or_off_is_a_switch(self):
         dialog = self.open_dialog(select="Editor / Cursor")

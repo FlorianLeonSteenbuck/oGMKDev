@@ -250,7 +250,7 @@ class ServicesTabTests(FrameTestCase):
         frame = self.frame()
         titles = [frame.bottom.get_tab_label_text(frame.bottom.get_nth_page(index))
                   for index in range(frame.bottom.get_n_pages())]
-        self.assertEqual("Services", titles[-1])
+        self.assertEqual(["Services", "Staging"], titles[-2:], "the Staging tab comes after the Services tab")
         frame.show_services_view()
         self.assertEqual(frame.services_view, frame.bottom.get_nth_page(frame.bottom.get_current_page()))
         entries = [(path, item.label, item.action) for path, item in frame.manage.menus.walk() if item.label == "Show Services"]
@@ -258,10 +258,10 @@ class ServicesTabTests(FrameTestCase):
 
     def test_the_frame_adopts_its_services_into_the_manager(self):
         frame = self.frame()
-        self.assertEqual(["index", "syntax", "watch", "run", "debug"], frame.manage.services.names())
+        self.assertEqual(["index", "syntax", "watch", "run", "debug", "staging"], frame.manage.services.names())
         groups = {s.name: (s.kind, s.group) for s in frame.manage.services.status()}
         self.assertEqual({"index": ("job", "Analysis"), "syntax": ("job", "Editor"), "watch": ("adopted", "Analysis"),
-                          "run": ("process", "Run"), "debug": ("process", "Run")}, groups)
+                          "run": ("process", "Run"), "debug": ("process", "Run"), "staging": ("job", "Staging")}, groups)
 
     def test_the_tab_lists_what_the_manager_has_and_a_ctl_line_agrees(self):
         frame = self.frame()

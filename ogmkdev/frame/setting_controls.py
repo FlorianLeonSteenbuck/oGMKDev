@@ -5,6 +5,7 @@ dialog (``settings_dialog.py``) joins them to the settings by their UI reference
 
 * ``ListEditor``: a list as rows below each other, each with a button that removes it, and "Add row" below. A row is what its
   ``RowKind`` makes: a line of text (``TextRow``), a name with a role (``RuleRow``), a keyword with a priority (``PairRow``), a
+  machine of the Staging tool with its name and the address of its Podman socket (``ConnectionRow``), a
   code template with its trigger and its body of several lines (``TemplateRow``). A list whose order matters (the folder rules:
   the first row that fits wins) has buttons that move a row up and down. Enter in a row opens the next one; a row that is blank
   is not a value, and stays as it is until the page is built again.
@@ -111,6 +112,30 @@ class PairRow(RowKind):
             return f"{word}:{int(spin.get_value())}" if word else ""
 
         return RowParts([entry, spin], read, entry)
+
+
+class ConnectionRow(RowKind):
+    """A machine of the Staging tool: its name and the address of its Podman socket, ``eu=ssh://deploy@eu.example.com/run/podman.sock``
+    (``ogmkdev/podman.py`` reads it). The row says what is typed and keeps nothing secret: an address with a password is no value, the
+    settings refuse it."""
+
+    def __init__(self, name_hint: str = "name", address_hint: str = "unix, ssh://user@host/path/to/podman.sock or tcp://host:8888") -> None:
+        self.name_hint, self.address_hint = name_hint, address_hint
+
+    def build(self, text: str, changed: Changed) -> RowParts:
+        name, _separator, address = text.partition("=")
+        entry = Gtk.Entry(text=name.strip(), placeholder_text=self.name_hint)
+        entry.set_width_chars(10)
+        where = Gtk.Entry(text=address.strip(), placeholder_text=self.address_hint, hexpand=True)
+        where.set_width_chars(46)
+        entry.connect("changed", lambda _entry: changed())
+        where.connect("changed", lambda _entry: changed())
+
+        def read() -> str:
+            word, place = entry.get_text().strip(), where.get_text().strip()
+            return f"{word}={place}" if word or place else ""
+
+        return RowParts([entry, where], read, entry)
 
 
 class TemplateRow(RowKind):

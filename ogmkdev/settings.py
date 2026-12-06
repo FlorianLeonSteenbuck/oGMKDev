@@ -29,7 +29,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from . import editorconfig, langpages, templates
+from . import editorconfig, langpages, podman, templates
 from .languages import LANGUAGES
 from .outcome import Failure, failed
 from .todos import STYLED_KEYWORDS, mark_kind
@@ -43,6 +43,7 @@ KEYWORD_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 COLOUR_PATTERN = re.compile(r"#[0-9A-Fa-f]{6}")
 CATEGORY_SEPARATOR = "/"
 ATTACHED_KEY = "ogmkdev_attached_folders"  # the folders attached to the project: in the project's .editorconfig
+STAGING_KEY = "ogmkdev_staging_connections"  # the machines of the Staging tool, one NAME=URI row each (ogmkdev/podman.py)
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ class Setting:
     key: str
     label: str
     group: str                      # the category path, parts separated by "/": "Diagnostics / PHP"
-    kind: str                       # choice | int | bool | text | color | pairs | folders | list | rules
+    kind: str                       # choice | int | bool | text | color | pairs | folders | list | rules | connections
     default: str                    # the text the file holds: a list of texts is "a,b", rules are "x=test; y=build"
     choices: Tuple[str, ...] = ()   # of a choice; of rules: the roles a rule can give
     section: str = "*"              # the EditorConfig section the value is written to
@@ -238,6 +239,12 @@ SCHEMA: Tuple[Setting, ...] = (
             "Folders does so once)", "File Tree / Hidden", "choice", "off", ("on", "off")),
     Setting("ogmkdev_git_colors", "Git status colours in the tree and the Git panel", "File Tree / Git", "choice", "on",
             ("on", "off")),
+    Setting(STAGING_KEY, "Staging machines: a name and the socket of the Podman API of the machine (unix:///path, "
+            "ssh://user@host/path/to/podman.sock?identity=KEYFILE, tcp://host:port). No password is kept: ssh uses the keys of "
+            "the ssh agent, or the key file named here", "Staging / Machines", "connections", ""),
+    Setting("ogmkdev_staging_refresh", "Seconds between asking the machines while the Staging tab is shown (0: only when you "
+            "ask)", "Staging / Machines", "int", "15"),
+    Setting("ogmkdev_staging_timeout", "Seconds a machine may take to answer (ssh included)", "Staging / Machines", "int", "8"),
     Setting("ogmkdev_diagnostics", "Error hinting", "Diagnostics / Problems", "choice", "on", ("on", "off")),
     Setting("ogmkdev_diagnostic_marks", "Underline problems in the editor (message as tooltip)",
             "Diagnostics / Problems", "choice", "on", ("on", "off")),
@@ -295,8 +302,8 @@ PANELS_BY_KEY: Dict[str, Panel] = {p.key: p for p in PANELS}
 # The SettingsTyp each kind of setting has in the model (what its provider is).
 TYP_OF_KIND = {"bool": SettingsTyp.CHECKBOX, "int": SettingsTyp.INPUT_NUMBER, "color": SettingsTyp.COLOR,
                "pairs": SettingsTyp.PAIRS, "choice": SettingsTyp.SELECT, "list": SettingsTyp.LIST,
-               "rules": SettingsTyp.LIST, "templates": SettingsTyp.LIST, "text": SettingsTyp.TEXT_LINE,
-               "folders": SettingsTyp.TEXT_LINE}
+               "rules": SettingsTyp.LIST, "templates": SettingsTyp.LIST, "connections": SettingsTyp.LIST,
+               "text": SettingsTyp.TEXT_LINE, "folders": SettingsTyp.TEXT_LINE}
 # The UI reference of a SettingsTyp: how the dialog shows a setting of that type when the setting names no other.
 UI_OF_TYP = {SettingsTyp.CHECKBOX: "switch", SettingsTyp.INPUT_NUMBER: "spin", SettingsTyp.COLOR: "colour",
              SettingsTyp.PAIRS: "pairs", SettingsTyp.LIST: "rows", SettingsTyp.TEXT_LINE: "entry",
@@ -310,8 +317,9 @@ def typ_of(setting: Setting) -> SettingsTyp:
 
 def ui_of(setting: Setting) -> str:
     """The UI reference of a setting: the one it names, or the one its SettingsTyp has. A choice that is on or off is a switch,
-    a few short choices are buttons side by side, the rest a drop-down; the rules are rows of a name and a role, and the attached
-    folders rows of a folder (both are a list or a text as the model has it, shown their own way)."""
+    a few short choices are buttons side by side, the rest a drop-down; the rules are rows of a name and a role, the connections
+    rows of a name and an address, and the attached folders rows of a folder (all are a list or a text as the model has it, shown
+    their own way)."""
     if setting.ui:
         return setting.ui
     typ = typ_of(setting)
@@ -320,7 +328,7 @@ def ui_of(setting: Setting) -> str:
             return "switch"
         short = all(len(choice_label(choice)) <= SEGMENT_WIDTH for choice in setting.choices)
         return "segmented" if 2 <= len(setting.choices) <= SEGMENT_CHOICES and short else "dropdown"
-    if setting.kind in ("rules", "folders"):
+    if setting.kind in ("rules", "folders", "connections"):
         return setting.kind
     return UI_OF_TYP.get(typ, "entry")
 
@@ -551,8 +559,9 @@ def search(query: str, schema: Sequence[Setting] = SCHEMA) -> List[Setting]:
 
 
 Value = Union[bool, int, str, Pairs, List[str]]
-ROW_KINDS = ("list", "rules", "templates")  # the kinds whose value is a list of texts: the model holds them as rows
-ROW_SEPARATORS = {"rules": ";", "templates": "\n"}  # what separates the rows of a kind in its text; the others are separated by ","
+ROW_KINDS = ("list", "rules", "templates", "connections")  # the kinds whose value is a list of texts: the model holds them as rows
+# what separates the rows of a kind in its text; the others are separated by ","
+ROW_SEPARATORS = {"rules": ";", "templates": "\n", "connections": ";"}
 
 
 def default_value(setting: Setting) -> Value:
@@ -585,7 +594,7 @@ def text_of_rows(setting: Setting, rows: Sequence[str]) -> str:
     if setting.kind == "templates":
         return "\n".join(row for row in rows if row.strip())
     items = [row.strip() for row in rows if row.strip()]
-    if setting.kind == "rules":
+    if setting.kind in ("rules", "connections"):
         return "; ".join(items)
     return (", " if setting.kind == "folders" else ",").join(items)
 
@@ -649,9 +658,19 @@ def parse_value(setting: Setting, text: str) -> Union[Value, Failure]:
         return parse_pairs(setting.key, text)
     if setting.kind == "templates":
         return template_rows(setting, text)
+    if setting.kind == "connections":
+        return connection_rows(setting, text)
     if setting.kind in ROW_KINDS:
         return rows_of(setting, text)
     return text
+
+
+def connection_rows(setting: Setting, text: str) -> Union[List[str], Failure]:
+    """The rows of a text of connections, or the reason the first one is none (a password in it, an address that is no address, a name
+    that is there twice). What is not a connection is not saved by the dialog, so no secret gets into a settings file by it."""
+    rows = rows_of(setting, text)
+    _found, problems = podman.parse_connections(rows)
+    return failed(f"{setting.key}: {problems[0]}") if problems else rows
 
 
 def template_row(row: str) -> Tuple[str, str]:

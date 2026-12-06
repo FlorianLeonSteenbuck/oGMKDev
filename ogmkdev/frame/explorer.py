@@ -12,12 +12,14 @@ dialog is saved, and the tree of the Files tool follows then.
 
 The explorer does not know the dialog. It is given three callbacks: the folders it shows, the texts of the settings the folders are
 made of (``folderconfig.KEYS``), and what takes new texts for them. Its folders are read from the disk when a row is opened.
+
+The tree itself is an element of its own (``explorer_tree.py``), which the Staging tool uses for its machines, pods and containers.
 """
 
 from __future__ import annotations
 
 import os
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, Optional, Sequence
 
 import gi
 
@@ -27,13 +29,11 @@ from gi.repository import Gtk  # noqa: E402
 from .. import folderconfig  # noqa: E402
 from ..workspace import Workspace  # noqa: E402
 from . import icons, theme  # noqa: E402
-
-# The columns of the tree: the name, the absolute path ("" for the row that stands for the entries not read yet), the icon, the colour
-# of the name, the role in words, the colour of that, whether the row is shown, whether that can be changed, whether the name is struck
-# through, and the weight of the role (bold: the folder has a rule of its own).
-NAME, PATH, ICON, COLOUR, ROLE, ROLE_COLOUR, SHOWN, EDITABLE, STRIKE, WEIGHT = range(10)
-NORMAL, BOLD = 400, 700
-HEIGHT = 320  # the height of the tree, in pixels
+# the columns of the tree (the name, the absolute path, the icon, the colour of the name, the role in words, the colour of that,
+# whether the row is shown, whether that can be changed, whether the name is struck through, the weight of the role) are the ones
+# of the element; the folders have no other
+from .explorer_tree import (COLOUR, EDITABLE, HEIGHT, ICON, NAME, NORMAL, BOLD, PATH, ROLE, ROLE_COLOUR, SHOWN, STRIKE,  # noqa: E402,F401
+                            WEIGHT, ExplorerTree, blank)
 
 HINTS = {
     folderconfig.AUTO: "No rule of its own: the rule of a folder above, or the names in the settings, decide",
@@ -63,33 +63,8 @@ class FolderExplorer(Gtk.Box):
         self.workspace = self._workspace()
         self.add_css_class("ogmkdev-explorer")
 
-        self.store = Gtk.TreeStore(str, str, str, str, str, str, bool, bool, bool, int)
-        self.tree = Gtk.TreeView(model=self.store)
-        self.tree.set_headers_visible(True)
-        folder_column = Gtk.TreeViewColumn("Folder")
-        folder_column.set_expand(True)
-        icon, name = Gtk.CellRendererPixbuf(), Gtk.CellRendererText()
-        folder_column.pack_start(icon, False)
-        folder_column.pack_start(name, True)
-        folder_column.add_attribute(icon, "icon-name", ICON)
-        folder_column.add_attribute(name, "text", NAME)
-        folder_column.add_attribute(name, "foreground", COLOUR)
-        folder_column.add_attribute(name, "strikethrough", STRIKE)
-        self.tree.append_column(folder_column)
-        self.tree.append_column(Gtk.TreeViewColumn("Role", Gtk.CellRendererText(), text=ROLE, foreground=ROLE_COLOUR,
-                                                   weight=WEIGHT))
-        toggle = Gtk.CellRendererToggle()
-        toggle.connect("toggled", self._on_shown_toggled)
-        shown = Gtk.TreeViewColumn("Shown", toggle, active=SHOWN, activatable=EDITABLE, sensitive=EDITABLE)
-        self.tree.append_column(shown)
-        self.tree.connect("row-expanded", self._on_expanded)
-        self.tree.get_selection().connect("changed", lambda _selection: self._on_selected())
-
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_child(self.tree)
-        scroller.set_min_content_height(HEIGHT)
-        scroller.set_has_frame(True)
-        scroller.set_hexpand(True)
+        self.element = ExplorerTree(on_toggled=self._shown_toggled, on_expanded=self._read_children, on_selected=self._on_selected)
+        self.store, self.tree = self.element.store, self.element.tree
 
         # one button for every choice, in one group: the chosen one is down. A button of the group that is not on show stands for
         # "no choice" (nothing is selected), because a group cannot be switched off.
@@ -110,7 +85,7 @@ class FolderExplorer(Gtk.Box):
         self.info = Gtk.Label(xalign=0, wrap=True)
         self.notes = Gtk.Label(xalign=0, wrap=True)
         self.notes.add_css_class("dim-label")
-        self.append(scroller)
+        self.append(self.element)
         self.append(strip)
         self.append(self.info)
         self.append(self.notes)
@@ -164,7 +139,7 @@ class FolderExplorer(Gtk.Box):
             is_dir = entry.is_dir(follow_symlinks=False)
             node = self.store.append(parent, self._row(entry.name, entry.path, is_dir))
             if is_dir:
-                self.store.append(node, ["", "", "", None, "", None, False, False, False, NORMAL])  # read when it is opened
+                self.store.append(node, blank())  # read when it is opened
 
     def _read_children(self, node: Gtk.TreeIter) -> None:
         """Replaces the row that stands for the entries of a folder by the entries. The entries are put in first: a row that has no
@@ -174,9 +149,6 @@ class FolderExplorer(Gtk.Box):
             if self.store[first][PATH] == "":
                 self._fill(node, self.store[node][PATH])
                 self.store.remove(first)
-
-    def _on_expanded(self, _tree: Gtk.TreeView, iterator: Gtk.TreeIter, _path: Gtk.TreePath) -> None:
-        self._read_children(iterator)
 
     def reload(self) -> None:
         """Builds the tree again from the folders and the settings: when the attached folders change."""
@@ -195,36 +167,24 @@ class FolderExplorer(Gtk.Box):
         """Reads the settings again: every row that is loaded gets its colour, role and marks anew; the rows stay open and selected."""
         self.workspace = self._workspace()
 
-        def restyle(model: Gtk.TreeStore, _path: Gtk.TreePath, iterator: Gtk.TreeIter) -> bool:
-            path = model[iterator][PATH]
-            if path:
-                facts = self._facts(path, model[iterator][ICON] == icons.FOLDER, root=model.iter_parent(iterator) is None)
-                for column, value in zip(range(COLOUR, WEIGHT + 1), facts):
-                    model[iterator][column] = value
-            return False  # go on with the next row
+        def facts(iterator: Gtk.TreeIter) -> Optional[list]:
+            path = self.store[iterator][PATH]
+            if not path:
+                return None
+            return self._facts(path, self.store[iterator][ICON] == icons.FOLDER, root=self.store.iter_parent(iterator) is None)
 
-        self.store.foreach(restyle)
+        self.element.restyle(facts)
         self._sync_controls()
 
     # ------------------------------------------------------------ the selection
 
     def selected_path(self) -> str:
         """The path of the selected row, "" when no row is selected."""
-        model, iterator = self.tree.get_selection().get_selected()
-        return model[iterator][PATH] if iterator is not None else ""
+        return self.element.selected_key()
 
     def row_of(self, path: str) -> Optional[Gtk.TreeIter]:
         """The row of a path that is loaded (a folder that was never opened has none of its entries), or None."""
-        found: List[Gtk.TreeIter] = []
-
-        def visit(model: Gtk.TreeStore, _path: Gtk.TreePath, iterator: Gtk.TreeIter) -> bool:
-            if model[iterator][PATH] == path:
-                found.append(iterator.copy())
-                return True  # stop
-            return False
-
-        self.store.foreach(visit)
-        return found[0] if found else None
+        return self.element.find(path)
 
     def select(self, path: str) -> bool:
         """Selects the row of ``path``: the folders above it are opened. Returns whether the explorer has such a row."""
@@ -244,9 +204,7 @@ class FolderExplorer(Gtk.Box):
                 if child is None:
                     return False
                 node = child
-            self.tree.expand_to_path(self.store.get_path(node))
-            self.tree.get_selection().select_iter(node)
-            self.tree.scroll_to_cell(self.store.get_path(node), None, True, 0.5, 0.0)
+            self.element.show_row(node)
             return True
         return False
 
@@ -291,8 +249,11 @@ class FolderExplorer(Gtk.Box):
         self._apply(change)
         return change
 
-    def _on_shown_toggled(self, _renderer: Gtk.CellRendererToggle, tree_path: str) -> None:
-        iterator = self.store.get_iter(tree_path)
+    def _on_shown_toggled(self, _renderer: Optional[Gtk.CellRendererToggle], tree_path: str) -> None:
+        self._shown_toggled(self.store.get_iter(tree_path))
+
+    def _shown_toggled(self, iterator: Gtk.TreeIter) -> None:
+        """A click on the check mark of a row: the row is selected, and shown or ignored."""
         if self.store[iterator][PATH]:
             self.tree.get_selection().select_iter(iterator)
             self.toggle_shown(self.store[iterator][PATH])

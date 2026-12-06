@@ -114,6 +114,12 @@ MENUS = (
             ("Unstage Selected Files", "git-unstage", "", "git_unstage"),
             ("Commit Staged...", "git-commit", "", "git_commit"),
         )),
+        Group("Staging", (
+            ("Show Staging", "show-staging", "", "show_staging_view"),
+            ("Refresh Machines", "refresh-staging", "", "refresh_staging"),
+            ("Start Selected", "staging-start", "", "staging_start_selected"),
+            ("Stop Selected", "staging-stop", "", "staging_stop_selected"),
+        )),
         None,
         ("Show Services", "show-services", "", "show_services_view"),
         ("Show Resources", "show-resources", "", "show_resources_view"),

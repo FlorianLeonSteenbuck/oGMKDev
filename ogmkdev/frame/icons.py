@@ -32,6 +32,10 @@ LOGO_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path
 FOLDER = "folder-symbolic"
 FILE = "text-x-generic-symbolic"
 LOOSE = "ogmkdev-loose-symbolic"
+# The icons of the Staging tool, which shows what runs on a machine (no folders): the machine, a pod, a container.
+MACHINE = "ogmkdev-machine-symbolic"
+POD = "ogmkdev-pod-symbolic"
+CONTAINER = "ogmkdev-container-symbolic"
 
 # The icons GTK asks for in its own widgets: the arrows of menus, tabs, dropdowns and the tree (pan-*, go-*), the check mark of a
 # menu, the menu button, the spinner, the window buttons, the magnifier and the clear button of a search field, the buttons of a
