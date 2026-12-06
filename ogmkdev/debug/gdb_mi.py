@@ -183,12 +183,15 @@ class _Pending:
 
 class GdbMiDebugger(Debugger):
     def __init__(self, program: str, args: Optional[List[str]] = None,
-                 cwd: Optional[str] = None, gdb: str = "gdb", timeout: float = 20.0) -> None:
+                 cwd: Optional[str] = None, gdb: str = "gdb", timeout: float = 20.0,
+                 env: Optional[Dict[str, str]] = None) -> None:
+        """``env`` is the environment of gdb and so of the program; without it they have that of this process."""
         super().__init__()
         self.program = os.path.abspath(program)
         self.args = list(args or [])
         self.cwd = cwd
         self.gdb = gdb
+        self.env = dict(env) if env is not None else None
         self.timeout = timeout
         self._process: Optional[subprocess.Popen] = None
         self._tokens = itertools.count(1)
@@ -206,7 +209,7 @@ class GdbMiDebugger(Debugger):
         argv = [self.gdb, "--interpreter=mi3", "--quiet", "--nx", "--args", self.program, *self.args]
         self._process = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            cwd=self.cwd, text=True, encoding="utf-8", errors="replace", bufsize=1,
+            cwd=self.cwd, env=self.env, text=True, encoding="utf-8", errors="replace", bufsize=1,
         )
         threading.Thread(target=self._read_stdout, daemon=True).start()
         threading.Thread(target=self._read_stderr, daemon=True).start()

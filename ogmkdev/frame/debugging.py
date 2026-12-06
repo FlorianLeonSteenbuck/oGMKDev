@@ -8,7 +8,6 @@ Howl editors are only read on the GTK thread, as Howl's Lua state belongs to it.
 
 from __future__ import annotations
 
-import shlex
 import subprocess
 import threading
 from typing import List, Optional, Tuple
@@ -19,8 +18,9 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib  # noqa: E402
 
 from .. import runconfig  # noqa: E402
-from ..debug import DebuggerError, Exited, GdbMiDebugger, Output, Stopped, XdebugDebugger  # noqa: E402
+from ..debug import DebuggerError, Exited, Output, Stopped, launch  # noqa: E402
 from ..debug.sync import BreakpointSync  # noqa: E402
+from ..outcome import Failure  # noqa: E402
 
 Location = Tuple[str, int]
 
@@ -48,17 +48,11 @@ class DebugMixin:
         if self._debugger is not None:
             self.set_status("a debug session is already running")
             return
-        try:
-            if config.type == runconfig.GDB_TYPE:
-                debugger, launch = self._gdb_engine(config)
-            elif config.type == runconfig.XDEBUG_TYPE:
-                debugger, launch = self._xdebug_engine(config)
-            else:
-                self.set_status(f"{config.name}: type {config.type} cannot be debugged")
-                return
-        except (runconfig.RunConfigError, ValueError, OSError) as error:
-            self.set_status(f"{config.name}: {error}")
+        made = launch.engine(config, self.folder)
+        if isinstance(made, Failure):
+            self.set_status(str(made))
             return
+        debugger, process = made
         sync = BreakpointSync(debugger)
         for expression in self._watch_list:
             debugger.add_watch(expression)
@@ -68,7 +62,7 @@ class DebugMixin:
         debugger.on_event(lambda event: GLib.idle_add(self._on_debug_event, debugger, event))
         self.set_status(f"debugging {config.name} ...")
         wanted = self.editors.breakpoints()
-        threading.Thread(target=self._debug_main, args=(debugger, sync, launch, wanted), daemon=True).start()
+        threading.Thread(target=self._debug_main, args=(debugger, sync, process, wanted), daemon=True).start()
 
     def debug_continue(self) -> None:
         self._debug_operation("run", "continue")
@@ -89,34 +83,15 @@ class DebugMixin:
         self._end_debugging(self._debugger)
         self.set_status("debug session stopped")
 
-    # ----------------------------------------------------------- engines
-
-    def _gdb_engine(self, config: runconfig.RunConfiguration):
-        program = runconfig._expand(config.option("PROGRAM", "") or "", self.folder)
-        if not program:
-            raise runconfig.RunConfigError(f"{config.name}: PROGRAM is empty")
-        args = shlex.split(config.option("ARGUMENTS", "") or "")
-        cwd = runconfig._expand(config.option("WORKING_DIRECTORY", "$PROJECT_DIR$") or self.folder, self.folder)
-        return GdbMiDebugger(program, args, cwd), None
-
-    def _xdebug_engine(self, config: runconfig.RunConfiguration):
-        """XDebug connects back to the listener: the script runs with the debugger's port in its settings."""
-        script = runconfig._expand(config.option("SCRIPT_NAME", "") or "", self.folder)
-        if not script:
-            raise runconfig.RunConfigError(f"{config.name}: SCRIPT_NAME is empty")
-        debugger = XdebugDebugger(port=int(config.option("PORT", "0") or "0"))
-        port = debugger.listen()
-        launch: List[str] = ["php", "-d", "xdebug.mode=debug", "-d", "xdebug.start_with_request=yes",
-                             "-d", "xdebug.client_host=127.0.0.1", "-d", f"xdebug.client_port={port}", script]
-        return debugger, launch
-
     # ------------------------------------------------------------ worker
 
-    def _debug_main(self, debugger, sync: BreakpointSync, launch: Optional[List[str]], wanted: List[Location]) -> None:
-        """Worker thread: starts the engine, sends the breakpoints and lets the program run."""
+    def _debug_main(self, debugger, sync: BreakpointSync, spec: Optional[runconfig.ProcessSpec],
+                    wanted: List[Location]) -> None:
+        """Worker thread: starts the process the engine waits for (XDebug), the engine, sends the breakpoints and lets the
+        program run."""
         try:
-            if launch:
-                process = subprocess.Popen(launch, cwd=self.folder, stdout=subprocess.PIPE,
+            if spec is not None:
+                process = subprocess.Popen(spec.argv, cwd=spec.cwd, env=spec.env, stdout=subprocess.PIPE,
                                            stderr=subprocess.STDOUT, text=True, errors="replace")
                 self._debug_process = process
                 threading.Thread(target=self._pipe_output, args=(process,), daemon=True).start()

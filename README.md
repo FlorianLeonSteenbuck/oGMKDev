@@ -145,7 +145,7 @@ grammar or language server. Every language here is implemented in this repositor
 | Alt+click, Ctrl+Shift+click | put an extra caret where the mouse is, or take it away |
 | Ctrl+Alt+Up / Ctrl+Alt+Down | add a caret above the topmost / below the bottommost caret |
 | Shift+Alt+I | split the selection into one caret at the end of each of its lines (select all, then this: a caret on every line) |
-| Shift+F9 | debug the selected run configuration (GDB or XDebug type) |
+| Shift+F9 | debug the selected run configuration (a native program with GDB, a PHP script with XDebug) |
 | F5 / F8 / F7 / Shift+F7 | while debugging: continue / step over / step into / step out |
 | Shift+F5 | stop debugging |
 | Shift+F12 | Find Usages: the occurrences of a name in the PHP, Python, JavaScript, TypeScript, SQL, markup, style and JSON files, in Markdown and BareDown documents (code and link targets) and in Mustache and Twig templates, listed in the Search tab. Plain text has none. Generated lock files such as `package-lock.json` are not read |
@@ -298,9 +298,13 @@ ogmkdev_dialect = mariadb
 ogmkdev_language = wscript      # JScript dialect of ECMAScript
 ```
 
-Run and debug configurations are JetBrains XML under `.run/*.run.xml`. Debug configurations use
-the types `OgmkdevGdbConfigurationType` (options `PROGRAM`, `ARGUMENTS`, `WORKING_DIRECTORY`) and
-`OgmkdevXdebugConfigurationType` (options `SCRIPT_NAME`, `PORT`).
+Run and debug configurations are JetBrains XML under `.run/*.run.xml`. Run > Edit Run Configurations... makes them: the type of a
+new configuration is chosen in the list of types, and each type names what debugs it. A debug configuration has the type
+`OgmkdevGdbConfigurationType` (options `PROGRAM`, `ARGUMENTS`, `DEBUGGER`, `WORKING_DIRECTORY`, and its variables) or
+`OgmkdevXdebugConfigurationType` (options `SCRIPT_NAME`, `PARAMETERS`, `INTERPRETER`, `PORT`, `WORKING_DIRECTORY`, and its
+variables); `PythonConfigurationType` and `ShConfigurationType` are run only. `DEBUGGER` is the gdb to start (`gdb-multiarch`, the
+path of one; `gdb` when empty) and `INTERPRETER` the PHP that runs the script (`php` when empty); `$PROJECT_DIR$` is the
+project folder in each of the paths and arguments.
 
 ## Project tools
 
@@ -341,9 +345,18 @@ the types `OgmkdevGdbConfigurationType` (options `PROGRAM`, `ARGUMENTS`, `WORKIN
 - **Project settings apply to every folder of the project**: a file in an attached folder takes the project's
   `.editorconfig` (PHP version, diagnostics) unless its own folder has an `.editorconfig`; the global preferences
   apply to the inspections as they do to the editor.
-- **Run configurations** (Run > Edit Run Configurations...): shell configurations in `.run/<name>.run.xml`. The
-  command is the script text, the arguments are its positional parameters: write `"$@"` in the command to pass them on.
-  The name is the file name and does not change when the configuration is edited.
+- **Run configurations** (Run > Edit Run Configurations...): the dialog makes and edits the configurations of the project in
+  `.run/<name>.run.xml`. The **type** of a new configuration is its debugger, chosen in the list of types: *Shell script (no
+  debugger)*, *Python script (no debugger)*, *Native program (GDB)* and *PHP script (XDebug)*; each type has the fields of its
+  own besides the working folder and the environment (one `KEY=VALUE` per line). A shell script's command is its script text and
+  its arguments are the positional parameters: write `"$@"` in the command to pass them on. A native program has its program,
+  arguments and the debugger to start (`gdb` or another, e.g. `gdb-multiarch`); a PHP script has its script, arguments, PHP and
+  the port XDebug connects to (empty or 0 is a free port, which the script is told). The name is the file name, and the name and
+  the type do not change when the configuration is edited; what the form does not show stays in the file. A configuration of a
+  type that is not listed is shown, and edited in its file. In the Run tab, Run starts the selected configuration and Debug
+  (Shift+F9) debugs it; a configuration that cannot start (a program that is not built, a debugger that is not installed, a
+  port that is no port) says so on the status line before anything runs, and a debugger that is not installed is said when the
+  configuration is saved.
 - **Import KDevelop Project** (File > Import KDevelop Project...): the launch configurations of a project file
   (`.kdev4`) with a native application type become run configurations in the project's folder; the folder opens as the
   project and its tree stays as it is. Other types are reported as skipped.
@@ -756,7 +769,7 @@ thing through the real keys (xdotool on Xvfb).
 | `ogmkdev/diagnostics.py` | diagnostics built from the modules above |
 | `ogmkdev/templates.py` | variable-based templates |
 | `ogmkdev/runconfig.py` | JetBrains run configuration model (XML) |
-| `ogmkdev/debug/` | debugger interface, GDB/MI backend, DBGp (XDebug) backend |
+| `ogmkdev/debug/` | debugger interface, GDB/MI backend, DBGp (XDebug) backend; `launch.py` makes the engine (and the process it waits for) of a GDB or XDebug configuration, without a window |
 | `ogmkdev/bridges/kdevelop.py` | reads `.kdev4` (KConfig) and extracts KDevelop's GDB/MI transcripts |
 | `ogmkdev/editing.py` | line handling and charset on save |
 | `kdevelop/` | KDevelop source tree (see `kdevelop/FORK.md`), the base being rewritten |

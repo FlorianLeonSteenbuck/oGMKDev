@@ -116,6 +116,38 @@ class FrameXdebugTests(unittest.TestCase):
                 frame.close()  # stops its timers; destroy() would leave them running
 
 
+    def test_a_php_script_configuration_made_in_the_dialog_debugs_with_xdebug(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = os.path.join(folder, "target.php")
+            shutil.copy(FIXTURE, script)
+            application = Gtk.Application(application_id="org.ogmkdev.frame.test.dialog.xdebug",
+                                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+            application.register(None)
+            frame = Frame(application, folder, [script], "light", "blend")
+            try:
+                dialog = frame.edit_run_configurations()
+                dialog.choose("xdebug")
+                dialog.name.set_text("target")
+                dialog.field("SCRIPT_NAME").set_text("$PROJECT_DIR$/target.php")
+                dialog.save()  # the Run tab lists it and selects it
+                self.assertEqual([row[0] for row in frame.run_store], ["target"])
+                dialog.destroy()
+                bp_line = _line_of(script, "@bp-return")
+                frame.open_file(script, bp_line, 1)
+                frame.editors.command("breakpoint-toggle")
+                self.assertTrue(_pump_until(lambda: (script, bp_line) in frame.editors.breakpoints()))
+
+                frame.debug_selected()
+                self.assertTrue(_pump_until(lambda: ("variable", "$sum", "5") in _rows(frame)),
+                                f"the locals did not show: {_rows(frame)} / {frame.status.get_text()}")
+                frame.stop_debugging()
+                self.assertTrue(_pump_until(lambda: frame._debugger is None), "the session did not end")
+            finally:
+                if frame._debugger is not None:
+                    frame.stop_debugging()
+                frame.close()  # stops its timers; destroy() would leave them running
+
+
 GDB_FIXTURE = os.path.join(HERE, "fixtures", "gdb_target.c")
 
 
@@ -171,6 +203,59 @@ class FrameGdbTests(unittest.TestCase):
                 if frame._debugger is not None:
                     frame.stop_debugging()
                 frame.close()  # stops its timers; destroy() would leave them running
+
+    def test_a_native_program_configuration_made_in_the_dialog_debugs_with_gdb(self):
+        with tempfile.TemporaryDirectory() as project:
+            source = os.path.join(project, "gdb_target.c")
+            shutil.copy(GDB_FIXTURE, source)
+            subprocess.run(["gcc", "-g", "-O0", "-o", os.path.join(project, "target"), source], check=True)
+            application = Gtk.Application(application_id="org.ogmkdev.frame.test.dialog.gdb",
+                                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+            application.register(None)
+            frame = Frame(application, project, [source], "light", "blend")
+            try:
+                dialog = frame.edit_run_configurations()
+                dialog.choose("gdb")
+                dialog.name.set_text("target")
+                dialog.field("PROGRAM").set_text("target")  # in the project folder
+                dialog.field("DEBUGGER").set_text("gdb")
+                dialog.save()
+                self.assertEqual([row[0] for row in frame.run_store], ["target"])
+                dialog.destroy()
+                line = _line_of(source, "@bp-square")
+                frame.open_file(source, line, 1)
+                frame.editors.command("breakpoint-toggle")
+                self.assertTrue(_pump_until(lambda: (source, line) in frame.editors.breakpoints()))
+
+                frame.debug_selected()
+                self.assertTrue(_pump_until(lambda: frame.status.get_text().startswith("stopped")
+                                            and (frame.editors.status() or {}).get("line") == line),
+                                frame.status.get_text())
+                frame.stop_debugging()
+                self.assertTrue(_pump_until(lambda: frame._debugger is None), "the session did not end")
+            finally:
+                if frame._debugger is not None:
+                    frame.stop_debugging()
+                frame.close()  # stops its timers; destroy() would leave them running
+
+    def test_a_configuration_that_cannot_start_says_so_on_the_status_line_and_starts_nothing(self):
+        with tempfile.TemporaryDirectory() as project:
+            application = Gtk.Application(application_id="org.ogmkdev.frame.test.dialog.missing",
+                                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+            application.register(None)
+            frame = Frame(application, project, [], "light", "blend")
+            try:
+                dialog = frame.edit_run_configurations()
+                dialog.choose("gdb")
+                dialog.name.set_text("missing")
+                dialog.field("PROGRAM").set_text("build/not-built-yet")
+                dialog.save()
+                dialog.destroy()
+                frame.debug_selected()
+                self.assertIn("does not exist", frame.status.get_text())
+                self.assertIsNone(frame._debugger)
+            finally:
+                frame.close()
 
 
 if __name__ == "__main__":

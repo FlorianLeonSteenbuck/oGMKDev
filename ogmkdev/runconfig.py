@@ -25,7 +25,7 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Mapping, Optional, Tuple, Union
 
 from .outcome import Failure, failed
 
@@ -67,12 +67,25 @@ class RunConfiguration:
     def set_option(self, key: str, value: str) -> None:
         self.options[key] = value
 
-    def to_process(self, project_dir: str) -> "ProcessSpec":
-        """Translate the configuration into an argv/cwd/env triple for supported types."""
-        cwd = _expand(self.option("WORKING_DIRECTORY") or "$PROJECT_DIR$", project_dir)
+    def expanded(self, key: str, project_dir: str, default: str = "") -> str:
+        """The text of an option, or ``default`` when it has none, with $PROJECT_DIR$ replaced by the project folder."""
+        return _expand(self.option(key) or default, project_dir)
+
+    def working_directory(self, project_dir: str) -> str:
+        """The folder the program runs in: WORKING_DIRECTORY, the project folder when there is none."""
+        return _expand(self.option("WORKING_DIRECTORY") or "$PROJECT_DIR$", project_dir)
+
+    def environment(self, project_dir: str) -> Dict[str, str]:
+        """The environment of the program: that of this one, with the variables of the configuration over it."""
         env = dict(os.environ)
         env.update({k: _expand(v, project_dir) for k, v in self.envs.items()})
-        params = _split_args(self.option("PARAMETERS", "") or "")
+        return env
+
+    def to_process(self, project_dir: str) -> "ProcessSpec":
+        """Translate the configuration into an argv/cwd/env triple for supported types."""
+        cwd = self.working_directory(project_dir)
+        env = self.environment(project_dir)
+        params = _split_args(self.expanded("PARAMETERS", project_dir))
         if self.type == PYTHON_TYPE:
             script = _expand(self.option("SCRIPT_NAME", "") or "", project_dir)
             if not script:
@@ -205,11 +218,119 @@ def discover(project_dir: str) -> List[RunConfiguration]:
     return configs
 
 
-# ------------------------------------------------- shell configurations (the Run Configurations dialog)
+# ------------------------------------------------- the kinds of configuration (the Run Configurations dialog)
 
 SHELL_FACTORY = "Shell Script"
+PYTHON_FACTORY = "Python"
+GDB_FACTORY = "GDB"
+XDEBUG_FACTORY = "XDebug"
 RUN_SUFFIX = ".run.xml"
 DEFAULT_WORKING_DIRECTORY = "$PROJECT_DIR$"
+DEFAULT_GDB = "gdb"      # the debugger of a GDB configuration that names none
+DEFAULT_PHP = "php"      # the PHP that runs the script of an XDebug configuration that names none
+MAX_PORT = 65535
+
+
+@dataclass(frozen=True)
+class Field:
+    """A line of the form of a kind of configuration: one of the options of the configuration."""
+    option: str
+    label: str
+    hint: str = ""
+    placeholder: str = ""   # what applies while the field is empty
+    required: bool = False
+    port: bool = False      # a TCP port: a number from 0 to 65535
+
+
+@dataclass(frozen=True)
+class Kind:
+    """What a new configuration can be. Its type is the debugger that starts it: the program of a shell script or a Python
+    script is run only, a native program is debugged with GDB and a PHP script with XDebug. The fields are those of the form,
+    besides the working folder and the environment that every kind has."""
+    key: str
+    title: str
+    type: str
+    factory: str
+    debugger: str           # "GDB" or "XDebug"; "" for a kind that is run only
+    about: str
+    fields: Tuple[Field, ...]
+
+    @property
+    def label(self) -> str:
+        """The title with the debugger, as the list of types of the dialog shows it."""
+        return f"{self.title} ({self.debugger or 'no debugger'})"
+
+    @property
+    def debuggable(self) -> bool:
+        return bool(self.debugger)
+
+
+SHELL = Kind(
+    "shell", "Shell script", SHELL_TYPE, SHELL_FACTORY, "",
+    "Runs the command with /bin/sh. A shell script is run only: it has no debugger.",
+    (Field("SCRIPT_TEXT", "Command", required=True),
+     Field("PARAMETERS", "Arguments",
+           hint='Passed to the command as $1, $2, ... Use "$@" in the command to pass them on, e.g. pytest "$@"')))
+PYTHON = Kind(
+    "python", "Python script", PYTHON_TYPE, PYTHON_FACTORY, "",
+    "Runs the script with the interpreter. A Python script is run only: it has no debugger.",
+    (Field("SCRIPT_NAME", "Script", hint="The file to run. $PROJECT_DIR$ is the project folder", required=True),
+     Field("PARAMETERS", "Arguments", hint="Passed to the script"),
+     Field("SDK_HOME", "Interpreter", placeholder="python3",
+           hint="python3, python2, pypy3, ... or the path of an interpreter")))
+GDB = Kind(
+    "gdb", "Native program", GDB_TYPE, GDB_FACTORY, "GDB",
+    "Debug starts the program under GDB. It stops at the breakpoints of the editors. Run does the same.",
+    (Field("PROGRAM", "Program", required=True,
+           hint="The program to debug, built with debugging information (gcc -g). $PROJECT_DIR$ is the project folder"),
+     Field("ARGUMENTS", "Arguments", hint="Passed to the program"),
+     Field("DEBUGGER", "Debugger", placeholder=DEFAULT_GDB,
+           hint="The debugger to start: gdb, gdb-multiarch, rust-gdb, ... or the path of one")))
+XDEBUG = Kind(
+    "xdebug", "PHP script", XDEBUG_TYPE, XDEBUG_FACTORY, "XDebug",
+    "Debug starts the script with PHP and XDebug. It stops at the breakpoints of the editors. Run does the same.",
+    (Field("SCRIPT_NAME", "Script", required=True, hint="The PHP script to debug. $PROJECT_DIR$ is the project folder"),
+     Field("PARAMETERS", "Arguments", hint="Passed to the script"),
+     Field("INTERPRETER", "PHP", placeholder=DEFAULT_PHP,
+           hint="php, php8.3, ... or the path of one. Its xdebug extension is the debugger"),
+     Field("PORT", "Port", placeholder="0", port=True,
+           hint="The port XDebug connects to. Empty or 0 is a free port: the script is told which")))
+
+KINDS: Tuple[Kind, ...] = (SHELL, PYTHON, GDB, XDEBUG)
+
+
+def kind_of(config: RunConfiguration) -> Optional[Kind]:
+    """The kind of a configuration; None for one of a type that the dialog does not edit."""
+    return next((kind for kind in KINDS if kind.type == config.type), None)
+
+
+def configuration(kind: Kind, name: str, values: Mapping[str, str], working_directory: str = DEFAULT_WORKING_DIRECTORY,
+                  envs: Optional[Dict[str, str]] = None,
+                  base: Optional[RunConfiguration] = None) -> Union[RunConfiguration, Failure]:
+    """The configuration of a kind from the lines of its form (the text of each option), or why the form is no configuration: a
+    required line is empty or the port is no port. ``base`` is an existing configuration of the kind: its other options and
+    elements stay as they are."""
+    for line in kind.fields:
+        text = values.get(line.option, "").strip()
+        if line.required and not text:
+            return failed(f"The {line.label.lower()} is empty.")
+        if line.port and text and not (text.isascii() and text.isdigit() and int(text) <= MAX_PORT):
+            return failed(f"The port is {text!r}: a number from 0 to {MAX_PORT}, or empty for a free port.")
+    config = base if base is not None else RunConfiguration(name=name, type=kind.type, factory=kind.factory)
+    return _fill(kind, config, values, working_directory, envs)
+
+
+def _fill(kind: Kind, config: RunConfiguration, values: Mapping[str, str], working_directory: str,
+          envs: Optional[Dict[str, str]]) -> RunConfiguration:
+    for line in kind.fields:
+        text = values.get(line.option, "").strip()
+        if text:
+            config.set_option(line.option, text)
+        else:
+            config.options.pop(line.option, None)
+    config.set_option("WORKING_DIRECTORY", working_directory.strip() or DEFAULT_WORKING_DIRECTORY)
+    config.envs = dict(envs or {})
+    return config
 
 
 def valid_name(name: str) -> Union[str, Failure]:
@@ -252,14 +373,7 @@ def shell_configuration(name: str, command: str, arguments: str = "", working_di
     """A shell run configuration: the command is its script text, the arguments are its positional parameters. ``base``
     is an existing configuration; its other options and elements stay as they are."""
     config = base if base is not None else RunConfiguration(name=name, type=SHELL_TYPE, factory=SHELL_FACTORY)
-    config.set_option("SCRIPT_TEXT", command.strip())
-    if arguments.strip():
-        config.set_option("PARAMETERS", arguments.strip())
-    else:
-        config.options.pop("PARAMETERS", None)
-    config.set_option("WORKING_DIRECTORY", working_directory.strip() or DEFAULT_WORKING_DIRECTORY)
-    config.envs = dict(envs or {})
-    return config
+    return _fill(SHELL, config, {"SCRIPT_TEXT": command, "PARAMETERS": arguments}, working_directory, envs)
 
 
 def configuration_path(project_dir: str, name: str) -> str:

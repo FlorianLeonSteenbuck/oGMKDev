@@ -1,7 +1,9 @@
-"""The Run Configurations dialog: the shell configurations of the project, created and edited with a command, arguments,
-a working folder and environment variables. They are saved in the project's .run folder. Other configurations are listed
-and shown, but they are edited in their own file. A configuration keeps its name when it is edited, because the name is
-its file name.
+"""The Run Configurations dialog: the run and debug configurations of the project, made and edited. The type of a new
+configuration says what debugs it: a shell script or a Python script is run only, a native program is debugged with GDB and
+a PHP script with XDebug (the kinds of ogmkdev.runconfig). Each kind has the fields of its own, and every kind has a working
+folder and environment variables. The configurations are saved in the project's .run folder. A configuration keeps its name
+and its type when it is edited, because the name is its file name; one of a type that is not listed here is shown, and edited
+in its own file.
 
 Failures are return values (see ogmkdev.outcome); the dialog shows them and keeps what the form holds.
 """
@@ -9,7 +11,7 @@ Failures are return values (see ogmkdev.outcome); the dialog shows them and keep
 from __future__ import annotations
 
 import os
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import gi
 
@@ -17,25 +19,27 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
 from .. import runconfig  # noqa: E402
+from ..debug import launch  # noqa: E402
 from ..outcome import Failure  # noqa: E402
 
 DIM_CSS = "dim-label"
-ARGUMENTS_HINT = 'Passed to the command as $1, $2, ... Use "$@" in the command to pass them on, e.g. pytest "$@"'
 
 
 class RunConfigurationDialog(Gtk.Window):
     def __init__(self, parent: Gtk.Window, project_dir: str, on_saved: Callable[[str], None]) -> None:
         super().__init__(title="Run Configurations", transient_for=parent, modal=True)
-        self.set_default_size(780, 480)
+        self.set_default_size(820, 560)
         self.project_dir = project_dir
         self.on_saved = on_saved
         self._configs: List[runconfig.RunConfiguration] = []
         self._current: Optional[runconfig.RunConfiguration] = None  # the configuration in the form; None for a new one
+        self._new_kind = 0  # the kind a new configuration starts as: the one chosen for the last new configuration
+        self._labels = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)  # the labels of every grid are one column
 
         self.list = Gtk.ListBox()
         self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.list.connect("row-selected", lambda _list, row: self._row_selected(row))
-        new = Gtk.Button(label="New Shell Configuration")
+        new = Gtk.Button(label="New Configuration")
         new.connect("clicked", lambda _button: self.new_configuration())
         list_scroller = Gtk.ScrolledWindow()
         list_scroller.set_vexpand(True)
@@ -45,21 +49,30 @@ class RunConfigurationDialog(Gtk.Window):
         left.append(list_scroller)
 
         self.name = Gtk.Entry(hexpand=True)
-        self.command = Gtk.Entry(hexpand=True)
-        self.arguments = Gtk.Entry(hexpand=True)
-        self.arguments.set_tooltip_text(ARGUMENTS_HINT)
+        self.kind_choice = Gtk.DropDown.new_from_strings([kind.label for kind in runconfig.KINDS])
+        self.kind_choice.set_hexpand(True)
+        self.kind_choice.connect("notify::selected", lambda *_: self._kind_chosen())
+        self.about = Gtk.Label(xalign=0, wrap=True)
+        self.about.add_css_class(DIM_CSS)
+        self.fields: Dict[str, Dict[str, Gtk.Entry]] = {}  # the entries of each kind: kind key, then option
+        self.pages = Gtk.Stack(vhomogeneous=False)  # the fields of the chosen kind
+        for kind in runconfig.KINDS:
+            self.pages.add_named(self._page(kind), kind.key)
         self.folder = Gtk.Entry(hexpand=True)
         self.environment = Gtk.TextView()
         self.environment.set_monospace(True)
         environment_scroller = Gtk.ScrolledWindow()
         environment_scroller.set_min_content_height(90)
         environment_scroller.set_child(self.environment)
-        form = Gtk.Grid(column_spacing=8, row_spacing=6)
-        fields = (("Name", self.name), ("Command", self.command), ("Arguments", self.arguments),
-                  ("Working folder", self.folder), ("Environment", environment_scroller))
-        for row, (label, widget) in enumerate(fields):
-            form.attach(Gtk.Label(label=label, xalign=0), 0, row, 1, 1)
-            form.attach(widget, 1, row, 1, 1)
+
+        head = Gtk.Grid(column_spacing=8, row_spacing=6)
+        for row, (label, widget) in enumerate((("Name", self.name), ("Type", self.kind_choice))):
+            head.attach(self._label(label), 0, row, 1, 1)
+            head.attach(widget, 1, row, 1, 1)
+        tail = Gtk.Grid(column_spacing=8, row_spacing=6)
+        for row, (label, widget) in enumerate((("Working folder", self.folder), ("Environment", environment_scroller))):
+            tail.attach(self._label(label), 0, row, 1, 1)
+            tail.attach(widget, 1, row, 1, 1)
         environment_hint = Gtk.Label(label="Environment: KEY=VALUE, one variable per line", xalign=0)
         environment_hint.add_css_class(DIM_CSS)
 
@@ -77,10 +90,8 @@ class RunConfigurationDialog(Gtk.Window):
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         right.set_hexpand(True)
-        right.append(form)
-        right.append(environment_hint)
-        right.append(self.message)
-        right.append(buttons)
+        for part in (head, self.about, self.pages, tail, environment_hint, self.message, buttons):
+            right.append(part)
 
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         paned.set_start_child(left)
@@ -95,6 +106,52 @@ class RunConfigurationDialog(Gtk.Window):
         box.append(paned)
         self.set_child(box)
         self.reload()
+
+    def _label(self, text: str) -> Gtk.Label:
+        label = Gtk.Label(label=text, xalign=0)
+        self._labels.add_widget(label)
+        return label
+
+    def _page(self, kind: runconfig.Kind) -> Gtk.Grid:
+        """The lines of one kind: a label and an entry for each of its fields."""
+        grid = Gtk.Grid(column_spacing=8, row_spacing=6)
+        entries: Dict[str, Gtk.Entry] = {}
+        for row, line in enumerate(kind.fields):
+            entry = Gtk.Entry(hexpand=True)
+            if line.placeholder:
+                entry.set_placeholder_text(line.placeholder)
+            if line.hint:
+                entry.set_tooltip_text(line.hint)
+            grid.attach(self._label(line.label), 0, row, 1, 1)
+            grid.attach(entry, 1, row, 1, 1)
+            entries[line.option] = entry
+        self.fields[kind.key] = entries
+        return grid
+
+    # ------------------------------------------------------------ the kind
+
+    def kind(self) -> Optional[runconfig.Kind]:
+        """The kind the form shows: the chosen one, none while a configuration of another type is shown."""
+        chosen = self.kind_choice.get_selected()
+        return runconfig.KINDS[chosen] if chosen < len(runconfig.KINDS) else None
+
+    def choose(self, key: str) -> None:
+        """Chooses the kind of the new configuration (a configuration that exists keeps its kind)."""
+        self.kind_choice.set_selected(next(number for number, kind in enumerate(runconfig.KINDS) if kind.key == key))
+        self._kind_chosen()
+
+    def field(self, option: str) -> Gtk.Entry:
+        """The entry of an option in the form of the chosen kind."""
+        return self.fields[self.kind().key][option]
+
+    def _kind_chosen(self) -> None:
+        kind = self.kind()
+        if kind is None:
+            return
+        self.pages.set_visible_child_name(kind.key)
+        self.about.set_text(kind.about)
+        if self._current is None:
+            self._new_kind = runconfig.KINDS.index(kind)
 
     # ------------------------------------------------------------ the list
 
@@ -126,38 +183,60 @@ class RunConfigurationDialog(Gtk.Window):
     # ------------------------------------------------------------ the form
 
     def _show(self, config: runconfig.RunConfiguration) -> None:
-        """Puts a configuration into the form. Only a shell configuration that runs its own script text can be edited here."""
+        """Puts a configuration into the form. It is edited when its kind is one of those of the dialog and it runs what
+        its fields say; a shell configuration that runs a script file is edited in its file, like one of another type."""
         self._current = config
+        kind = runconfig.kind_of(config)
         self.name.set_text(config.name)
         self.name.set_editable(False)
-        self.command.set_text(config.option("SCRIPT_TEXT", "") or "")
-        self.arguments.set_text(config.option("PARAMETERS", "") or "")
         self.folder.set_text(config.option("WORKING_DIRECTORY", "") or runconfig.DEFAULT_WORKING_DIRECTORY)
         self.environment.get_buffer().set_text(runconfig.environment_text(config.envs))
-        if config.type == runconfig.SHELL_TYPE and not config.option("SCRIPT_PATH"):
-            self._set_editable(True)
-            self.message.set_text("")
+        self.kind_choice.set_sensitive(False)  # the type is what the fields are: it does not change
+        if kind is None:
+            self.kind_choice.set_selected(Gtk.INVALID_LIST_POSITION)
+            self.pages.set_visible(False)
+            self.about.set_text("")
+            self._set_editable(False)
+            self.message.set_text(f"{config.name} is of the type {config.type}: it is edited in its file in the .run folder.")
             return
-        self._set_editable(False)
-        what = "a script file" if config.option("SCRIPT_PATH") else f"the type {config.type}"
-        self.message.set_text(f"{config.name} runs {what}: it is edited in its file in the .run folder.")
+        self.pages.set_visible(True)
+        self.kind_choice.set_selected(runconfig.KINDS.index(kind))
+        self._kind_chosen()
+        for option, entry in self.fields[kind.key].items():
+            entry.set_text(config.option(option, "") or "")
+        if kind.type == runconfig.SHELL_TYPE and config.option("SCRIPT_PATH"):
+            self._set_editable(False)
+            self.message.set_text(f"{config.name} runs a script file: it is edited in its file in the .run folder.")
+            return
+        self._set_editable(True)
+        self.message.set_text("")
 
-    def new_configuration(self) -> None:
-        """An empty form for a new shell configuration."""
+    def new_configuration(self, kind: Optional[str] = None) -> None:
+        """An empty form for a new configuration, of the kind with this key, else of the kind chosen for the last one."""
         self._current = None
         self.list.unselect_all()
         self.name.set_text("")
         self.name.set_editable(True)
-        self.command.set_text("")
-        self.arguments.set_text("")
+        for entries in self.fields.values():
+            for entry in entries.values():
+                entry.set_text("")
         self.folder.set_text(runconfig.DEFAULT_WORKING_DIRECTORY)
         self.environment.get_buffer().set_text("")
         self._set_editable(True)
+        self.pages.set_visible(True)
+        self.kind_choice.set_sensitive(True)
+        if kind is None:
+            self.kind_choice.set_selected(self._new_kind)
+            self._kind_chosen()
+        else:
+            self.choose(kind)
         self.message.set_text("A new configuration is saved as .run/<name>.run.xml in the project folder.")
 
     def _set_editable(self, editable: bool) -> None:
-        for entry in (self.command, self.arguments, self.folder):
-            entry.set_editable(editable)
+        for entries in self.fields.values():
+            for entry in entries.values():
+                entry.set_editable(editable)
+        self.folder.set_editable(editable)
         self.environment.set_editable(editable)
         self._save_button.set_sensitive(editable)
 
@@ -170,24 +249,26 @@ class RunConfigurationDialog(Gtk.Window):
 
     def save(self) -> None:
         """Writes the form to .run/<name>.run.xml. A new name must not name a file that exists: it is not overwritten."""
+        if not self._save_button.get_sensitive():  # what is shown is edited in its file
+            return
         name = self._current.name if self._current is not None else runconfig.valid_name(self.name.get_text())
         if isinstance(name, Failure):
             self.message.set_text(str(name))
             return
+        kind = runconfig.kind_of(self._current) if self._current is not None else self.kind()
         path = runconfig.configuration_path(self.project_dir, name)
         if self._current is None and os.path.exists(path):
             self.message.set_text(f"{name} exists: choose another name, or select it in the list to edit it")
-            return
-        command = self.command.get_text().strip()
-        if not command:
-            self.message.set_text("The command is empty.")
             return
         envs = runconfig.environment_from_text(self._environment_text())
         if isinstance(envs, Failure):
             self.message.set_text(str(envs))
             return
-        config = runconfig.shell_configuration(name, command, self.arguments.get_text(), self.folder.get_text(), envs,
-                                               base=self._current)
+        values = {option: entry.get_text() for option, entry in self.fields[kind.key].items()}
+        config = runconfig.configuration(kind, name, values, self.folder.get_text(), envs, base=self._current)
+        if isinstance(config, Failure):
+            self.message.set_text(str(config))
+            return
         try:
             runconfig.save(config, path)
         except OSError as problem:
@@ -195,7 +276,12 @@ class RunConfigurationDialog(Gtk.Window):
             return
         self.on_saved(name)
         self.reload(select=name)
-        note = ""
-        if self.arguments.get_text().strip() and not runconfig.reads_arguments(command):
-            note = " The command does not read the arguments ($@, $1, ...), so they are not passed on."
-        self.message.set_text(f"Saved {path}.{note}")
+        self.message.set_text(f"Saved {path}.{self._note(kind, config)}")
+
+    def _note(self, kind: runconfig.Kind, config: runconfig.RunConfiguration) -> str:
+        """What is wrong with a saved configuration that does not keep it from being saved: it cannot run on this computer."""
+        arguments = (config.option("PARAMETERS") or "").strip()
+        if kind.type == runconfig.SHELL_TYPE and arguments and not runconfig.reads_arguments(config.option("SCRIPT_TEXT", "")):
+            return " The command does not read the arguments ($@, $1, ...), so they are not passed on."
+        missing = launch.missing_debugger(config, self.project_dir)
+        return f" It cannot be debugged on this computer: {missing}." if missing else ""

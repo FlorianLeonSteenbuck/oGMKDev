@@ -40,8 +40,8 @@ class TabsMixin:
             self.run_view.append_column(Gtk.TreeViewColumn(heading, Gtk.CellRendererText(), text=index))
         self.run_view.connect("row-activated", lambda *_: self.run_selected())
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        for label, handler in (("Run", self.run_selected), ("Stop", self.stop_process),
-                               ("Refresh", self.refresh_run)):
+        for label, handler in (("Run", self.run_selected), ("Debug", self.debug_selected),
+                               ("Stop", self.stop_process), ("Refresh", self.refresh_run)):
             button = Gtk.Button(label=label)
             button.connect("clicked", lambda _b, h=handler: h())
             buttons.append(button)
@@ -64,7 +64,7 @@ class TabsMixin:
         self.set_status(f"{len(configs)} run configuration(s)")
 
     def edit_run_configurations(self) -> RunConfigurationDialog:
-        """Run > Edit Run Configurations...: the shell configurations of the project are created and edited there."""
+        """Run > Edit Run Configurations...: the run and debug configurations of the project are made and edited there."""
         dialog = RunConfigurationDialog(self, self.folder, self._run_configuration_saved)
         dialog.present()
         return dialog
