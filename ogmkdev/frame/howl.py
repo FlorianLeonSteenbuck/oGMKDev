@@ -293,6 +293,19 @@ class Editors:
             "places": fields[4:],
         }
 
+    def completion_state(self, path: str) -> Optional[dict]:
+        """The completion popup of the Howl editor that shows ``path``: ``showing`` tells whether it is there, ``selected`` is
+        the text of the completion that is selected and ``items`` are the completions, each as (text, description) (the
+        description of a completion that has none is ""). None without an editor."""
+        row = self.call("completion_state", os.path.abspath(path))
+        if not row:
+            return None
+        fields = [unescape(field) for field in row.split("\t")]
+        if len(fields) < 2:
+            return None
+        items = [(fields[index], fields[index + 1]) for index in range(2, len(fields) - 1, 2)]
+        return {"showing": fields[0] == "1", "selected": fields[1], "items": items}
+
     def view_state(self, path: str) -> Optional[dict]:
         """The view of the editor that shows ``path``: the first and the last visible line, how far the styling goes (the
         last byte that is styled), the number of lines, the last byte of the last visible line, whether the buffer has a lexer

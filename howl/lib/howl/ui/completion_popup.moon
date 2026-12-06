@@ -8,6 +8,14 @@
 is_character = (event) ->
   event.text and event.text.ulen == 1 and event.text\umatch r'[\\pL_]'
 
+-- the columns of a list of completions: the text of each, and when a completion says more (the description of a code
+-- template) a second column that is styled as a comment
+columns_for = (items, text_style) ->
+  for item in *items
+    if type(item) == 'table' and #item > 1
+      return { { style: text_style }, { style: 'comment' } }
+  { { style: text_style } }
+
 class CompletionPopup extends MenuPopup
   -- completions are offered while typing, and shouldn't draw attention
   selection_flair: false
@@ -59,8 +67,8 @@ class CompletionPopup extends MenuPopup
     completer = Completer @editor.buffer, @_insert_pos
     completer.on_update = -> @_on_completer_update completer
     @completer = completer
-    comp_style = style.at_pos(@editor.buffer, @completer.start_pos) or 'default'
-    @list.columns = { { style: comp_style } }
+    @_text_style = style.at_pos(@editor.buffer, @completer.start_pos) or 'default'
+    @list.columns = { { style: @_text_style } }
 
   -- invoked when an asynchronous completer has new completions
   _on_completer_update: (completer) =>
@@ -83,10 +91,15 @@ class CompletionPopup extends MenuPopup
 
   _get_completions: =>
     @items, @highlight_matches_for = @completer\complete @editor.cursor.pos
+    @list.columns = columns_for @items, @_text_style or 'default'
     @refresh!
 
   _on_completed: (item) =>
-    @editor.cursor.pos = @completer\accept item, @editor.cursor.pos
+    editor = @editor
+    pos = @completer\accept item, editor.cursor.pos, editor
+    -- a completion that puts itself in (a code template) has left the cursor, or the place that is selected, where it
+    -- belongs
+    editor.cursor.pos = pos unless type(item) == 'table' and item.insert
     true
 
 return CompletionPopup

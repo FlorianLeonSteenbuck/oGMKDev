@@ -675,6 +675,14 @@ closes the popup. Any other word gets Howl's completion.
 
 ![The same in the dark mode](samples/shop/screenshots/templates-dark.png)
 
+**While you type**, the templates are among the completions as well: after two letters the popup lists the templates whose
+trigger begins with the word, each with its description beside it, ahead of the words of the file that have those letters in
+them (`fn` offers the arrow function, and not first the word `DEFINE` that has an f and an n in it). Enter (the key that accepts
+a popup, `popup_menu_accept_key`) puts the selected one in, with its places, as from Ctrl+Space; Ctrl+Space turns the list into the
+one with the whole texts. The templates are those of the language at the cursor, so the text of a heredoc named `SQL` is offered
+the SQL templates. Nothing is offered after a `.`, `->`, `::`, `$` or `\`, because a member, a variable or a name in a namespace
+is no word for a template (Ctrl+Space still offers them there, because you asked).
+
 Once a template is in, its **places** are walked with Tab: the first place is selected, so that typing
 replaces its default; Tab goes to the next place, Shift+Tab to the previous one, and after the last place the cursor
 goes to `$0` and the places end (Escape ends them where the cursor is; a click, another file or a cursor that
@@ -718,7 +726,11 @@ of a PHP heredoc named `SQL`, see *Languages inside languages*) they are the bui
 file; a configured template belongs to the language of the file.
 
 The popup is `howl/lib/howl/ui/template_popup.moon`, the places are `howl/lib/howl/editing/template_session.moon`, and
-`howl/lib/howl/editing/templates.moon` ties them to Ctrl+Space. Their specs are `howl/spec/editing/templates_spec.moon`,
+`howl/lib/howl/editing/templates.moon` ties them to Ctrl+Space. The templates among the completions of typing are
+`howl/lib/howl/completion/template_completer.moon` (a completion that puts itself in has an `insert` function, which
+`howl.Completer.accept` calls with the editor; the completion popup shows a second column for a completion that has a description;
+its spec is `howl/spec/completion/template_completer_spec.moon`, and `Editors.completion_state` tells a test what the popup
+lists). Their specs are `howl/spec/editing/templates_spec.moon`,
 `template_session_spec.moon` and `howl/spec/ui/template_popup_spec.moon`; `tests/test_ui_frame_templates.py` drives the whole
 thing through the real keys (xdotool on Xvfb).
 

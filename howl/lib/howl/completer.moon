@@ -4,19 +4,23 @@
 {:completion, :config} = howl
 append = table.insert
 
+-- the completers that every buffer has, whatever its mode, and before the others: the code templates. They are
+-- registered by the application, so a buffer that is made without it has none.
+EVERYWHERE = { 'templates' }
+
 -- factories are invoked with (buffer, context, on_update), where
 -- on_update can be called by asynchronous completers to signal that
 -- they have new completions available
 load_completers = (buffer, context, mode = {}, on_update) ->
   completers = {}
 
-  for factories in *{buffer.completers, mode.completers}
+  for factories in *{EVERYWHERE, buffer.completers, mode.completers}
     if factories
       for f in *factories
         if type(f) == 'string'
           completer = completion[f]
           unless completer
-            log.warn "unknown completer '#{f}' set for #{buffer} not found"
+            log.warn "unknown completer '#{f}' set for #{buffer} not found" unless factories == EVERYWHERE
             continue
 
           f = completer.factory
@@ -91,7 +95,14 @@ class Completer
     prefix = context.word_prefix
     return differentiate_by_case(prefix, at_most(limit, completions)), prefix
 
-  accept: (compl, pos) =>
+  -- a completion that puts itself in (a code template, see howl.completion.template_completer) has an `insert` function,
+  -- which is called with the editor and with where the word before pos starts and ends; it needs the editor, so the
+  -- others do not need one
+  accept: (compl, pos, editor) =>
+    if editor and type(compl) == 'table' and compl.insert
+      compl.insert editor, @buffer\context_at(pos).word.start_pos, pos - 1
+      return editor.cursor.pos
+
     compl = completion_text compl
     chunk = @buffer\context_at(pos).word
     chunk = @buffer\chunk(chunk.start_pos, pos - 1) unless @config.hungry_completion

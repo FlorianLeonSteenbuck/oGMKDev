@@ -347,6 +347,29 @@ class Application extends PropertyObject
         return table.concat fields, '\t'
       ''
 
+    -- the completion popup of the editor that shows a file, tab separated: 1 when it is showing and 0 when it is not, the
+    -- text of the completion that is selected, and then the text and the description (the second cell of a completion that
+    -- has one, else empty) of each completion. Texts have a backslash, a line break and a tab written as \\, \n and \t
+    api.completion_state = (path) ->
+      file = File(path)
+      escapes = {'\\': '\\\\', '\n': '\\n', '\t': '\\t'}
+      escape = (text) -> (text\gsub '[\\\n\t]', escapes)
+      cell = (item, index) ->
+        return tostring(item[index] or '') if type(item) == 'table'
+        index == 1 and tostring(item) or ''
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file
+        popup = ed.completion_popup
+        return '0\t' unless popup.showing
+        selected = popup.list.selection
+        fields = {'1', selected and escape(cell(selected, 1)) or ''}
+        for item in *popup.items
+          fields[#fields + 1] = escape cell(item, 1)
+          fields[#fields + 1] = escape cell(item, 2)
+        return table.concat fields, '\t'
+      ''
+
     -- the shape of the cursor and of the extra carets, and whether it blinks, tab separated: the style (line, block or
     -- underline) and the blink interval in milliseconds (0 is steady). Given as the argument they are set first, an empty
     -- argument only asks; the answer is what holds now
@@ -1240,6 +1263,7 @@ class Application extends PropertyObject
     require 'howl.ui.icons.nerd_fonts'
     require 'howl.completion.in_buffer_completer'
     require 'howl.completion.api_completer'
+    require 'howl.completion.template_completer'
     require 'howl.commands.file_commands'
     require 'howl.commands.app_commands'
     require 'howl.commands.ui_commands'

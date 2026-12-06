@@ -52,6 +52,27 @@ describe 'Completer', ->
       mode.completers = { -> complete: -> { 'mode' } }
       assert.same Completer(buffer, 1)\complete(1), { 'mode' }
 
+    context 'with the completer of the code templates registered', ->
+      local previous
+
+      before_each ->
+        previous = completion.templates
+        completion.register name: 'templates', factory: -> complete: -> { 'template' }
+
+      after_each ->
+        if previous
+          completion.register previous
+        else
+          completion.unregister 'templates'
+
+      it 'asks it for every buffer, before the completers of the buffer and the mode', ->
+        mode.completers = { -> complete: -> { 'mode' } }
+        append buffer.completers, -> complete: -> { 'buffer' }
+        assert.same { 'template', 'buffer', 'mode' }, Completer(buffer, 1)\complete 1
+
+      it 'asks it for a mode that has no completers', ->
+        assert.same { 'template' }, Completer(buffer, 1)\complete 1
+
     it 'returns the search string after the completions', ->
       mode.completers = { -> complete: -> { 'prefix' } }
       buffer.text = 'pre'
@@ -171,6 +192,22 @@ describe 'Completer', ->
     it 'returns the position after the accepted completion', ->
         buffer.text = 'hello there'
         assert.equal 5, Completer(buffer, 4)\accept 'hƏlp', 4
+
+    context 'when a completion puts itself in', ->
+      it 'calls its insert function with the editor and with where the word starts and ends', ->
+        buffer.text = 'say he'
+        insert = spy.new ->
+        editor = cursor: pos: 99
+        assert.equal 99, Completer(buffer, 7)\accept {'hello', :insert}, 7, editor
+        assert.spy(insert).was_called_with editor, 5, 6
+        assert.equal 'say he', buffer.text
+
+      it 'replaces the word as for any other completion when it is given no editor', ->
+        buffer.text = 'say he'
+        insert = spy.new ->
+        Completer(buffer, 7)\accept {'hello', :insert}, 7
+        assert.spy(insert).was_not_called!
+        assert.equal 'say hello', buffer.text
 
     context "(interacting with mode's .on_completion_accepted)", ->
       it "invokes it with (mode, completion, context) if present", ->

@@ -65,3 +65,55 @@ describe 'CompletionPopup', ->
       completions = { 'bar' }
       notify!
       assert.not_includes highlight.at_pos(popup.list.buffer, 1), 'menu_selection'
+
+  context 'with completions that have a description', ->
+    local editor, buffer, popup, inserted
+
+    before_each ->
+      inserted = {}
+      buffer = Buffer word_pattern: r'\\w+'
+      buffer.completers = {
+        -> complete: -> {
+          {'fn', 'arrow function', completion: 'fn', insert: (e, start, stop) -> inserted = {e, start, stop}}
+          'fnord'
+        }
+      }
+      editor = Editor buffer
+      popup = CompletionPopup editor
+      buffer.text = 'x fn'
+      editor.cursor.pos = 5
+      popup\complete!
+
+    after_each -> popup\release!
+
+    it 'shows the description in a second column, styled as a comment', ->
+      columns = popup.list.columns
+      assert.equal 2, #columns
+      assert.equal 'comment', columns[2].style
+
+    it 'shows the description beside the text of its completion', ->
+      popup\refresh!
+      assert.matches '^fn%s+arrow function', popup.list.buffer.lines[1].text
+
+    it 'calls the insert function of an accepted completion with the editor and the word', ->
+      popup\_on_completed popup.items[1]
+      assert.equal editor, inserted[1]
+      assert.equal 3, inserted[2]
+      assert.equal 4, inserted[3]
+      assert.equal 'x fn', buffer.text, 'the word is left to the completion that puts itself in'
+
+    it 'replaces the word by the text of a completion that does not put itself in', ->
+      popup\_on_completed popup.items[2]
+      assert.equal 'x fnord', buffer.text
+
+  context 'with completions that have no description', ->
+    it 'shows the text in one column', ->
+      buffer = Buffer word_pattern: r'\\w+'
+      buffer.completers = { -> complete: -> { 'fnord', 'fnurd' } }
+      editor = Editor buffer
+      popup = CompletionPopup editor
+      buffer.text = 'fn'
+      editor.cursor.pos = 3
+      popup\complete!
+      assert.equal 1, #popup.list.columns
+      popup\release!

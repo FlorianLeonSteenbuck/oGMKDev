@@ -251,5 +251,97 @@ class TemplateKeysTests(FrameTestCase):
         self.text_is(frame, path, "lo")
 
 
+@unittest.skipUnless(GTK_AVAILABLE and shutil.which("xdotool"), SKIP_REASON + " and xdotool")
+class TemplateCompletionKeysTests(FrameTestCase):
+    """The templates among the completions that are offered while typing, driven with real keys: a word typed in the editor
+    offers the templates whose trigger begins with it, ahead of the words of the file that have its letters in them ("fn" used
+    to offer "DEFINE"), and Enter puts the selected one in, as Ctrl+Space does from its own list.
+
+    The completion popup is read with ``Editors.completion_state``; the Howl side has its specs in
+    howl/spec/completion/template_completer_spec.moon and howl/spec/ui/completion_popup_spec.moon."""
+
+    def open_at(self, name, text, line):
+        """A frame with a file of ``text`` open, whose cursor is at the start of ``line``."""
+        write(self.folder, ".editorconfig", EDITORCONFIG)
+        path = write(self.folder, name, text)
+        frame = self.frame([path])
+        self.focus(frame, path)
+        frame.editors.command(f"cursor-goto-line {line}:1")
+        pump_until(lambda: False, timeout=0.6)
+        return frame, path
+
+    @staticmethod
+    def popup(frame, path):
+        return frame.editors.completion_state(path) or {}
+
+    def wait_for_popup(self, frame, path):
+        self.assertTrue(pump_until(lambda: self.popup(frame, path).get("showing"), timeout=5),
+                        "the completion popup is not showing")
+        return self.popup(frame, path)
+
+    def text_is(self, frame, path, expected):
+        self.assertTrue(pump_until(lambda: frame.editors.text(path) == expected, timeout=5),
+                        f"the text is {frame.editors.text(path)!r}, not {expected!r}")
+
+    def test_typing_a_trigger_offers_the_templates_that_begin_with_it_first(self):
+        frame, path = self.open_at("notes.txt", "DEFINE\n", 2)
+        send_keys(frame, "l", "o")
+        state = self.wait_for_popup(frame, path)
+        self.assertEqual(["log", "loop", "logger"], [text for text, _ in state["items"]][:3])
+        self.assertEqual("log", state["selected"])
+
+    def test_the_description_of_a_template_is_beside_its_trigger(self):
+        frame, path = self.open_at("notes.txt", "", 1)
+        send_keys(frame, "l", "o")
+        state = self.wait_for_popup(frame, path)
+        self.assertEqual(("log", "defined in .editorconfig"), state["items"][0])
+
+    def test_fn_offers_the_arrow_function_of_php_and_not_first_a_word_that_has_an_f_and_an_n(self):
+        frame, path = self.open_at("page.php", "<?php\nDEFINE;\n", 3)
+        send_keys(frame, "f", "n")
+        state = self.wait_for_popup(frame, path)
+        texts = [text for text, _ in state["items"]]
+        self.assertEqual(("fn", "arrow function (PHP 7.4+)"), state["items"][0])
+        self.assertEqual("fn", state["selected"])
+        self.assertIn("DEFINE", texts, "the words of the file are still offered, after the templates")
+        self.assertLess(texts.index("fn"), texts.index("DEFINE"))
+
+    def test_enter_puts_the_selected_template_in_with_its_first_place_selected(self):
+        frame, path = self.open_at("page.php", "<?php\nDEFINE;\n", 3)
+        send_keys(frame, "f", "n")
+        self.wait_for_popup(frame, path)
+        send_keys(frame, "Return")
+        self.text_is(frame, path, "<?php\nDEFINE;\nfn(x) => ;")
+        self.assertTrue(pump_until(lambda: not self.popup(frame, path).get("showing"), timeout=5))
+        self.assertEqual(["x"], (frame.editors.template_state(path) or {}).get("places"))
+        send_keys(frame, "a")
+        self.text_is(frame, path, "<?php\nDEFINE;\nfn(a) => ;")
+
+    def test_down_and_enter_put_in_another_template(self):
+        frame, path = self.open_at("notes.txt", "", 1)
+        send_keys(frame, "l", "o")
+        self.wait_for_popup(frame, path)
+        send_keys(frame, "Down", "Return")
+        self.text_is(frame, path, "for item in items:\n    item.run()")
+
+    def test_a_word_that_is_no_trigger_offers_what_it_always_did(self):
+        frame, path = self.open_at("notes.txt", "DEFINE\n", 2)
+        send_keys(frame, "D", "E")
+        state = self.wait_for_popup(frame, path)
+        self.assertEqual([("DEFINE", "")], state["items"])
+        send_keys(frame, "Return")
+        self.text_is(frame, path, "DEFINE\nDEFINE")
+
+    def test_ctrl_space_with_the_completion_open_shows_the_templates_with_their_whole_text(self):
+        frame, path = self.open_at("notes.txt", "", 1)
+        send_keys(frame, "l", "o")
+        self.wait_for_popup(frame, path)
+        send_keys(frame, "ctrl+space")
+        self.assertTrue(pump_until(lambda: (frame.editors.template_state(path) or {}).get("popup") == "log", timeout=5),
+                        "Ctrl+Space does not show the list with the whole templates")
+        self.assertFalse(self.popup(frame, path).get("showing"), "the completion is replaced by the list of templates")
+        self.assertEqual("log(\u2502)", frame.editors.template_state(path)["preview"])
+
+
 if __name__ == "__main__":
     unittest.main()

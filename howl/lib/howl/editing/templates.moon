@@ -1,6 +1,8 @@
 -- Code templates. Ctrl+Space shows the templates of the file whose trigger begins with the word before the cursor: a
 -- list, and beside it a big box with the whole template of the selected one (howl.ui.TemplatePopup). Tab, Enter or a
--- second Ctrl+Space put it in; when no template begins with the word, Ctrl+Space starts completion, as before.
+-- second Ctrl+Space put it in; when no template begins with the word, Ctrl+Space starts completion, as before. The
+-- templates are among the completions that are offered while typing as well, ahead of the words of the buffer
+-- (howl.completion.template_completer).
 --
 -- The frame sends the templates of each file through HOWL_EMBED_TEMPLATES (application.moon): the built-in
 -- templates of its language and dialect, then the EditorConfig ones (ogmkdev/templates.py). A row is
@@ -114,10 +116,9 @@ expand = (body) ->
         add('$')
   return table.concat(pieces), cursor or length, fields
 
--- the trigger that ends at the cursor: the letters, digits, '-' and '_' before it. It is no trigger when
--- the run goes on with a character outside ASCII (bytes of 128 or more) in front of it or after the cursor.
-trigger_before = (editor) ->
-  context = editor.current_context
+-- the trigger that ends at the position of a context: the letters, digits, '-' and '_' before it. It is no trigger when
+-- the run goes on with a character outside ASCII (bytes of 128 or more) in front of it or after the position.
+trigger_in = (context) ->
   before = context.prefix
   run = before\match '[%w_%-]+$'
   return nil unless run
@@ -126,6 +127,9 @@ trigger_before = (editor) ->
   after = context.next_char or ''
   return nil if after != '' and (after\byte(1) >= 128 or after\match('^[%w_%-]'))
   run
+
+-- the trigger that ends at the cursor
+trigger_before = (editor) -> trigger_in editor.current_context
 
 find = (list, trigger) ->
   for template in *list
@@ -199,6 +203,10 @@ offer = (editor, list) ->
   return false if #found == 0
   stop = editor.cursor.pos - 1
   start = stop - #prefix + 1
+  -- the completion that is offered while typing lists these templates too (howl.completion.template_completer), without
+  -- their whole text: this list takes its place
+  completion_popup = editor.completion_popup
+  completion_popup\close! if completion_popup and completion_popup.showing
   popup = howl.ui.TemplatePopup editor, found, (template) ->
     insert editor, template, start, stop
     true
@@ -237,6 +245,7 @@ return {
   :parse
   :parse_sets
   :expand
+  :trigger_in
   :matching
   :insert
   :expand_at_cursor

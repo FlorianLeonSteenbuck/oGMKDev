@@ -145,6 +145,28 @@ describe 'templates', ->
       _, _, fields = templates.expand('plain $0 text')
       assert.same {}, fields
 
+  describe 'trigger_in', ->
+    local buffer
+
+    before_each -> buffer = Buffer howl.mode.by_name 'default'
+
+    -- the trigger that ends at a position of a text (the end of it when none is given)
+    trigger_at = (text, pos = #text + 1) ->
+      buffer.text = text
+      templates.trigger_in buffer\context_at pos
+
+    it 'is the letters, digits, - and _ before the position', ->
+      assert.equal 'my-tag_2', trigger_at 'x = my-tag_2'
+
+    it 'is nil without such a run', ->
+      assert.is_nil trigger_at 'x = '
+
+    it 'is nil when the run goes on after the position', ->
+      assert.is_nil trigger_at('ifx', 3)
+
+    it 'is nil when a letter outside ASCII is in front of the run', ->
+      assert.is_nil trigger_at 'éif'
+
   describe 'matching', ->
     list = templates.parse('if\tone\nimport\ttwo\nimplements\tthree\nfor\tfour\nif-else\tfive')
 
@@ -341,6 +363,16 @@ describe 'templates', ->
       editor.selection\set 1, 3
       assert.is_false templates.offer(editor, list)
       assert.is_nil editor.popup
+
+    it 'takes the place of the completion that is offered while typing', ->
+      buffer.completers = { -> complete: -> { 'if', 'import' } }
+      buffer.text = 'i'
+      editor.cursor.pos = 2
+      editor\complete!
+      assert.is_true editor.completion_popup.showing
+      assert.is_true templates.offer(editor, list)
+      assert.is_false editor.completion_popup.showing
+      assert.equal 'TemplatePopup', typeof(editor.popup)
 
     it 'puts the chosen template in place of the word', ->
       buffer.text = 'x = i'
