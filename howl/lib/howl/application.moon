@@ -368,6 +368,20 @@ class Application extends PropertyObject
         return buffer._buffer.styling\at(tonumber(offset)) or ''
       ''
 
+    -- the name of the mode at a byte offset (1-based) of the buffer that shows a file (argument "path<TAB>offset"): the mode of
+    -- the file, or the mode of the part in another language that the offset is in (see howl.syntax_spans); '' without an editor
+    api.mode_at = (argument) ->
+      path, offset = argument\match '^(.*)\t(%d+)$'
+      return '' unless path
+      file = File(path)
+      for ed in *@editors
+        buffer = ed.buffer
+        continue unless buffer and buffer.file == file
+        -- not `mode`: that name is the module of the modes at the top of this file, and an assignment would replace it
+        mode_here = buffer\mode_at tonumber(offset)
+        return mode_here and mode_here.name or ''
+      ''
+
     -- the changes of a file since it was saved: one "line<TAB>kind" row each, kind added, changed or
     -- deleted; they are markers on the first character of the lines and the gutter shows them as stripes
     -- (src/embed.c howl_changes). The rows replace the earlier marks of the file.
@@ -461,7 +475,9 @@ class Application extends PropertyObject
 
     -- where a position of a buffer is, as the frame asks for it: path, line, column (all 1-based), the stretch of the word
     -- there as columns (first, and the one after the last; 0 and 0 for no word), the word, and the line's text with its tabs
-    -- and line breaks turned into spaces (so that a column of the text is a column of the line)
+    -- and line breaks turned into spaces (so that a column of the text is a column of the line), and the mode there: the
+    -- mode of the text at the position (a part of the file in another language has its own, see howl.syntax_spans) and the
+    -- mode of the file. The frame decides by the language what a click on the position means.
     place_of = (editor, pos) ->
       buffer = editor.buffer
       return nil unless buffer and buffer.file and pos
@@ -476,10 +492,21 @@ class Application extends PropertyObject
         word = group.text
       text = line.text\gsub '[\t\n]', ' '
       text = '' if #text > MAX_LINE_TEXT -- a minified file: the line is not worth sending (the answer has a limit)
-      {path: buffer.file.path, line: line.nr, column: pos - line.start_pos + 1, :first, :last, :word, :text}
+      host = buffer.mode and buffer.mode.name or ''
+      mode_here = buffer\mode_at pos
+      mode_name = mode_here and mode_here.name or host
+      if mode_name != host
+        -- Howl takes the position after the end of a part as part of it (a cursor there goes on typing in the part). The
+        -- character under the pointer belongs to the part when it is styled as the part's text is
+        style = buffer._buffer.styling\at buffer\byte_offset(pos)
+        mode_name = host if style and not style\find('^embedded')
+      {
+        path: buffer.file.path, line: line.nr, column: pos - line.start_pos + 1, :first, :last, :word, :text
+        mode: mode_name, :host
+      }
 
     -- one event as a row: kind, path, line, column, first, last, x, y, button, presses, the modifiers (separated by
-    -- commas), the word and the text of the line, tab separated
+    -- commas), the word, the text of the line, the mode at the place and the mode of the file, tab separated
     pointer_row = (kind, place, args) ->
       held = {}
       held[#held + 1] = 'ctrl' if args.control
@@ -489,7 +516,7 @@ class Application extends PropertyObject
       table.concat {
         kind, place.path, place.line, place.column, place.first, place.last
         math.floor(tonumber(args.x) or 0), math.floor(tonumber(args.y) or 0), tonumber(args.button) or 0
-        tonumber(args.presses) or 0, table.concat(held, ','), place.word, place.text
+        tonumber(args.presses) or 0, table.concat(held, ','), place.word, place.text, place.mode or '', place.host or ''
       }, '\t'
 
     queue_pointer = (row, hover) ->
@@ -696,7 +723,10 @@ class Application extends PropertyObject
       state = buffer.modified and 'modified' or 'saved'
       carets = 1 + #editor.view\extra_carets!  -- the cursor and the extra carets
       column = editor.column_mode and 'column' or ''
-      "#{path}\t#{editor.cursor.line}:#{editor.cursor.column}\t#{mode_name}\t#{state}\t#{carets}\t#{column}"
+      -- the mode at the cursor: a part of the text in another language (see howl.syntax_spans) has its own
+      here = buffer\mode_at editor.cursor.pos
+      here_name = here and here.name or mode_name
+      "#{path}\t#{editor.cursor.line}:#{editor.cursor.column}\t#{mode_name}\t#{state}\t#{carets}\t#{column}\t#{here_name}"
     @window
 
   -- one more window with its own editor, its content moved into `container`

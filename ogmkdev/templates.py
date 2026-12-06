@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from . import injection
 from .editorconfig import TEMPLATE_KEY_PREFIX
 
 ANY_LANGUAGE = "*"
@@ -184,6 +185,29 @@ def howl_rows(registry: TemplateRegistry) -> str:
             row += f"\t{escape(template.description)}"
         rows.append(row)
     return "\n".join(rows)
+
+
+def part_rows(host_language: str, text: str = "") -> str:
+    """The templates of the languages that the parts of a file can be written in (see :mod:`ogmkdev.injection`), for the Howl
+    editor to offer inside a part: for each Howl mode a row "@mode" and then its templates as ``howl_rows`` gives them. The
+    built-in templates of the language of the mode are meant, not the configured ones (those are the ones of the file's own
+    language). A mode that a part of ``text`` names in a language of its own (``<<<MYSQL``) has the templates of that
+    language and dialect. Empty for a file that holds no parts, and for a language that has no templates."""
+    chosen = dict(injection.part_languages(host_language))
+    if not chosen:
+        return ""
+    seen = set()
+    for region in injection.regions(text, host_language, holes=False):
+        if region.mode in chosen and region.mode not in seen:
+            seen.add(region.mode)
+            chosen[region.mode] = (region.language, region.dialect)
+    blocks = []
+    for mode in sorted(chosen):
+        language, dialect = chosen[mode]
+        rows = howl_rows(registry_for(language, dialect, {}))
+        if rows:
+            blocks.append(f"@{mode}\n{rows}")
+    return "\n".join(blocks)
 
 
 def builtin_registry() -> TemplateRegistry:

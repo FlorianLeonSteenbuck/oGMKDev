@@ -127,7 +127,8 @@ class Buffer extends PropertyObject
       @_buffer.lexer = (text, start_offset) ->
         -- the spans of the frame's Python tokenizers once they came (see HOWL_EMBED_SYNTAX in application.moon)
         if @_syntax_spans and start_offset
-          return syntax_spans.triples_for @_syntax_spans, start_offset, #text
+          -- a part of the text in another language is lexed by the lexer of its mode, from the text of the buffer
+          return syntax_spans.triples_for @_syntax_spans, start_offset, #text, (first, stop) -> @_buffer\sub first, stop - 1
         active_mode.lexer text, @
     else
       @_buffer.lexer = nil

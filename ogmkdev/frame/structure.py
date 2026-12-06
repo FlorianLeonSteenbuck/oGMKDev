@@ -22,7 +22,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from .. import languages, markup, outline, selectors  # noqa: E402
+from .. import injection, languages, markup, outline, selectors  # noqa: E402
 from ..diagnostics import JAVASCRIPT_LANGUAGES  # noqa: E402
 from .menus import menu_path  # noqa: E402
 from .panels import _scrolled  # noqa: E402
@@ -59,14 +59,18 @@ class StructureMixin:
         self.refresh_structure(path)
         self.show_tool("structure")
 
-    def _markup_enabled(self, path: Optional[str]) -> bool:
+    def _markup_enabled(self, path: Optional[str], mode: Optional[str] = None) -> bool:
         """Structure, selectors and id and file references apply to XML, SVG and HTML files only: not to
-        PHP files, not to templates, and not when ``ogmkdev_markup_inspection`` is off."""
+        PHP files, not to templates, and not when ``ogmkdev_markup_inspection`` is off. A part of a file that is written in
+        markup (the text of a PHP heredoc named HTML) is markup whatever the file is: ``mode`` is the Howl mode of the part,
+        and the answer is whether that is a markup mode."""
         if not path or not os.path.isfile(path):
             return False
         custom = self._settings_for(path).custom
         if custom.get("ogmkdev_markup_inspection", "on").strip().lower() == "off":
             return False
+        if mode:
+            return mode in injection.MARKUP_MODES
         detection = languages.detect(path, custom)
         return detection.template is None and detection.language in MARKUP_LANGUAGES
 
@@ -170,18 +174,31 @@ class StructureMixin:
             self.set_status("no editor has the focus")
             return
         path = status["path"]
-        if not self._markup_enabled(path):
+        here = status.get("here") or status.get("mode") or ""
+        part = here if here and here != status.get("mode") else None  # the mode of a part in another language
+        if not self._markup_enabled(path, part):
             self.set_status(f"the XML and HTML inspection is off for {os.path.basename(path)}")
             return
         with open(path, encoding="utf-8", errors="replace") as handle:
             text = handle.read()
-        detection = languages.detect(path, self._settings_for(path).custom)
-        found, _error = markup.collect(text, html=detection.language == "html")
-        element = markup.element_at(found, text, status["line"], status["column"])
+        line, column, first_line = status["line"], status["column"], 1
+        if part:
+            # the element of the part that the cursor is in: the text of the part (its PHP made names) is the document
+            offset = sum(len(row) + 1 for row in text.split("\n")[:line - 1]) + column - 1
+            region = injection.region_at(injection.regions(text, status.get("mode") or "php", holes=True), offset)
+            if region is None or region.mode != part:
+                self.set_status("no element at the cursor: the part of the file here is not in markup")
+                return
+            text, line, first_line = region.text(text), line - region.line + 1, region.line
+            html = part == "html"
+        else:
+            html = languages.detect(path, self._settings_for(path).custom).language == "html"
+        found, _error = markup.collect(text, html=html)
+        element = markup.element_at(found, text, line, column)
         if element is None:
             self.set_status("no element at the cursor: place it in a tag or inside the element's text")
             return
-        location = f"{os.path.basename(path)}:{element.line}:{element.column}"
+        location = f"{os.path.basename(path)}:{element.line + first_line - 1}:{element.column}"
         model = Gio.Menu()
         self._xml_texts = []
         for label_text, copied in selectors.menu_items(found, element.index, location)[:XML_MENU_SLOTS]:

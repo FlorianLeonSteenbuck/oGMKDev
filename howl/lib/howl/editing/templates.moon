@@ -7,6 +7,11 @@
 -- "trigger<TAB>body" or "trigger<TAB>body<TAB>description"; in the body and the description a backslash, a line
 -- break and a tab are written as \\, \n and \t.
 --
+-- A file can hold parts in other languages (the text of a PHP heredoc named SQL, see howl.syntax_spans): a row "@sql" ends
+-- the templates of the language before it and begins those of the mode sql. The templates that Ctrl+Space offers are those
+-- of the mode at the cursor (buffer:mode_at), so the language of the part has its own, and the language of the file has
+-- none inside it.
+--
 -- In a body, ${name:default} is a place with its default text, ${name} is a place of the same name that shows the
 -- default of another place of that name, or its own name when there is none, $0 is where the cursor goes at the end,
 -- and everything else is text. Once the template is in, its first place is selected, Tab goes to the next one, and
@@ -34,6 +39,28 @@ parse = (rows) ->
       template.description = unescape(description) if description != ''
       list[#list + 1] = template
   list
+
+-- the templates of a file as sets: those of its own language ({own: list}) and those of each mode that the rows name with a
+-- row "@mode" ({modes: {name: list}})
+parse_sets = (rows) ->
+  sets = {own: {}, modes: {}}
+  lines, mode = {}, nil -- the rows of the set that is read, and its mode (nil for the language of the file)
+  close = ->
+    list = parse table.concat(lines, '\n')
+    if mode
+      sets.modes[mode] = list
+    else
+      sets.own = list
+    lines = {}
+  for line in rows\gmatch '[^\n]+'
+    header = line\match '^@([%w_%-]+)$'
+    if header
+      close!
+      mode = header
+    else
+      lines[#lines + 1] = line
+  close!
+  sets
 
 -- the default of each name that has one in the body: the first of its places that says one
 defaults_of = (body) ->
@@ -180,14 +207,20 @@ offer = (editor, list) ->
   editor\show_popup popup, position: start, persistent: true
   true
 
--- the templates sent for the file that a buffer shows, or nil
-for_buffer = (buffer) ->
+-- the templates sent for the file that a buffer shows, or nil: those of the mode at the position (the cursor when none is
+-- given). A part of the file in another language has the templates of that language, and none when the frame sent none.
+for_buffer = (buffer, pos) ->
   file = buffer.file
-  file and by_path[file.path]
+  sets = file and by_path[file.path]
+  return nil unless sets
+  here = pos and buffer\mode_at(pos)
+  name = here and here.name
+  return sets.own if not name or not buffer.mode or name == buffer.mode.name
+  sets.modes[name] or {}
 
 -- the templates of a file (src/embed.c howl_templates)
 set_for_path = (path, rows) ->
-  by_path[File(path).path] = parse(rows)
+  by_path[File(path).path] = parse_sets(rows)
 
 howl.command.register
   name: 'editor-expand-or-complete'
@@ -196,12 +229,13 @@ howl.command.register
   handler: ->
     editor = howl.app.editor
     return unless editor
-    list = for_buffer editor.buffer
+    list = for_buffer editor.buffer, editor.cursor.pos
     return if list and offer(editor, list)
     editor\complete!
 
 return {
   :parse
+  :parse_sets
   :expand
   :matching
   :insert

@@ -46,7 +46,9 @@ class Place:
     """Where the pointer is: a file, a line and a column (1-based), and where on the screen (to anchor a toast). A host that
     knows the text there also gives the ``word`` under the pointer with the columns it stretches over (``word_start``, and
     ``word_end`` which is the column after the last, both 0 without a word) and the ``text`` of the line, so that what is asked
-    for a place need not read the file again."""
+    for a place need not read the file again. It also gives the language there: the ``mode`` of the text at the place and the
+    ``host`` mode of the file, which differ where a part of the file is written in another language (the text of a PHP
+    heredoc named SQL): what a touch means is decided by the language at the place."""
 
     path: str = ""
     line: int = 0
@@ -57,6 +59,19 @@ class Place:
     word_start: int = 0
     word_end: int = 0
     text: str = ""
+    mode: str = ""
+    host: str = ""
+
+    @property
+    def embedded(self) -> bool:
+        """Whether the place is in a part of the file that is written in another language than the file."""
+        return bool(self.mode) and bool(self.host) and self.mode != self.host
+
+    @property
+    def language_mode(self) -> str:
+        """The mode of the language at the place: the mode of the part there, else the mode of the file ("" when the host does
+        not tell)."""
+        return self.mode or self.host
 
 
 @dataclass(frozen=True)

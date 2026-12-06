@@ -2,6 +2,7 @@ import Buffer, app, command from howl
 import Editor, Window from howl.ui
 import File from howl.io
 import templates from howl.editing
+syntax_spans = require 'howl.syntax_spans'
 
 describe 'templates', ->
   describe 'parse', ->
@@ -26,6 +27,63 @@ describe 'templates', ->
       list = templates.parse 'a\tone\nb\ttwo\t'
       assert.is_nil list[1].description
       assert.is_nil list[2].description
+
+  describe 'parse_sets', ->
+    it 'reads the rows before any @mode row as the templates of the language of the file', ->
+      sets = templates.parse_sets 'if\tif ($0) {}\nfn\tfn() {}'
+      assert.same {'if', 'fn'}, [t.trigger for t in *sets.own]
+      assert.same {}, sets.modes
+
+    it 'reads the rows after a @mode row as the templates of that mode, up to the next @mode row', ->
+      sets = templates.parse_sets 'if\tphp\n@sql\nsel\tSELECT $0\nins\tINSERT\n@html\ndiv\t<div>$0</div>'
+      assert.same {'if'}, [t.trigger for t in *sets.own]
+      assert.same {'sel', 'ins'}, [t.trigger for t in *sets.modes.sql]
+      assert.same {'div'}, [t.trigger for t in *sets.modes.html]
+
+    it 'has no templates for a file that was sent none', ->
+      sets = templates.parse_sets ''
+      assert.same {}, sets.own
+      assert.same {}, sets.modes
+
+    it 'reads a mode with no rows as a mode without templates', ->
+      sets = templates.parse_sets 'if\tphp\n@sql'
+      assert.same {}, sets.modes.sql
+
+  describe 'for_buffer', ->
+    path = '/tmp/ogmkdev-spec-templates-part.php'
+    -- "x = <<<SQL\n" is 11 bytes, so the text of the part is the bytes 12 to 20
+    text = 'x = <<<SQL\nSELECT 1\nSQL;\n'
+    local buffer
+
+    before_each ->
+      howl.mode.register name: 'templates_test_sql', create: -> {lexer: -> {1, 'keyword', 7}}
+      buffer = Buffer!
+      buffer.file = File path -- a file that does not exist: the buffer is empty
+      buffer.text = text
+      buffer.mode = {name: 'templates_test_host', lexer: -> {}}
+      buffer.syntax_spans = syntax_spans.parse_rows "12\t21\t@templates_test_sql\n"
+      buffer\restyle!
+      buffer\lex!
+
+    after_each ->
+      howl.mode.unregister 'templates_test_sql'
+
+    it 'gives the templates of the language of the file outside a part', ->
+      templates.set_for_path path, 'if\tphp\n@templates_test_sql\nsel\tSELECT $0'
+      assert.same {'if'}, [t.trigger for t in *templates.for_buffer(buffer, 1)]
+      assert.same {'if'}, [t.trigger for t in *templates.for_buffer(buffer, 4)]
+
+    it 'gives the templates of the mode of the part inside it', ->
+      templates.set_for_path path, 'if\tphp\n@templates_test_sql\nsel\tSELECT $0'
+      assert.same {'sel'}, [t.trigger for t in *templates.for_buffer(buffer, 12)]
+      assert.same {'sel'}, [t.trigger for t in *templates.for_buffer(buffer, 18)]
+
+    it 'gives none inside a part whose language the frame sent no templates for', ->
+      templates.set_for_path path, 'if\tphp'
+      assert.same {}, templates.for_buffer(buffer, 14)
+
+    it 'gives nothing for a file that was sent nothing', ->
+      assert.is_nil templates.for_buffer(Buffer!, 1)
 
   describe 'expand', ->
     it 'replaces a variable by its default and puts the cursor at $0', ->

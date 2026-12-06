@@ -874,8 +874,10 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
             state = "modified" if info["modified"] else "saved"
             carets = f"   {info['carets']} carets" if info["carets"] > 1 else ""  # a multiple selection is on
             column = "   column mode" if info["column_mode"] else ""
+            here = info.get("here") or info["mode"]
+            mode = info["mode"] if here == info["mode"] else f"{info['mode']} > {here}"  # in a part of another language
             self.position.set_text(f"{os.path.basename(info['path'])}   {info['line']}:{info['column']}"
-                                   f"   {info['mode']}   {state}{carets}{column}")
+                                   f"   {mode}   {state}{carets}{column}")
         self._autosave_tick(info, path)
         self.track_history(path)
         self._follow_focus(path)

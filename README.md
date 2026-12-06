@@ -117,6 +117,8 @@ grammar or language server. Every language here is implemented in this repositor
   shebang lines and EditorConfig overrides.
 - Diagnostics: the Problems tab lists them with their messages, and Howl shows each message at its line
   (`ogmkdev_diagnostic_marks = off` removes the hints).
+- A PHP heredoc or nowdoc named for a language (`<<<SQL`, `<<<HTML`, `<<<JS` ...) is a text of that language, with its colours,
+  completion, comment syntax, code templates, diagnostics and clickable references (see *Languages inside languages*).
 - Variable-based code templates with Ctrl+Space: a popup lists the templates whose trigger begins with the word before the
   cursor, built in or from EditorConfig, beside a big box with the whole text of the selected one (its places outlined, a bar
   where the cursor will go). Tab puts it in and goes on from place to place; places of the same name are edited together,
@@ -225,6 +227,40 @@ Paragraphs are lines up to the next blank line. Files use the extensions `.bd` a
 | Markdown, HTML, CSS | Howl highlighting; Markdown: preview, references in code and link targets; XML, SVG and HTML: structure, element menu (selectors, XPath), diagnostics; CSS: brace diagnostics, references | - |
 | C++ | KDevelop `plugins/clang` in the source tree | rewrite to Python or bind |
 | Java | excluded | - |
+
+### Languages inside languages
+
+The text of a PHP **heredoc or nowdoc whose label names a language** is a text of that language: `<<<SQL`, `<<<MYSQL`,
+`<<<HTML`, `<<<JS`, `<<<CSS`, `<<<JSON`, `<<<XML` ... (`LABELS` in `ogmkdev/injection.py`, in any case; `EOSQL`, `SQL2`,
+`SQL_QUERY` and `END_HTML` name the same language, `EOT`, `TEXT` and `SQL_HTML` name none). It gets what a file of that language
+gets, and the editor keeps the languages apart:
+
+- **Colours**: the part is lexed by the lexer of its Howl mode (the same one that colours a `.sql` or `.html` file), the PHP of its
+  interpolations (`$name`, `{$expression}`, found with the rule of Howl's PHP lexer) keeps the colours of PHP.
+- **Howl has one mode per region**: `buffer:mode_at` tells `sql` inside the text of a SQL heredoc and `php` in its `{$table}`, so
+  what Howl does by the mode at a position follows the language of the part: completion (the completers of the mode), comment
+  toggling (`--` in SQL, `<!-- -->` in HTML, `//` in PHP and JavaScript), auto pairs, the word pattern and the mode's
+  configuration. This is Howl's own mechanism for a language inside another (the styling of an embedded part is a nested one,
+  marked `<mode>|embedded`, see `howl/lib/howl/syntax_spans.moon`); there is no lexer, tokenizer, syntax tree or parser of our own
+  for it, only the real heredoc scanner (`ogmkdev/heredoc.py`) and the real lexers.
+- **Code templates**: Ctrl+Space offers the templates of the language at the cursor, so `sel` is `select` in a SQL part and `fo`
+  is `foreach` in the PHP around it, and neither is offered in the other's place. The frame sends one set per Howl mode (a row
+  `@sql` begins the set of a mode, `ogmkdev/templates.py` `part_rows`).
+- **The mouse**: every pointer row carries the mode at the place and the mode of the file (`Place.mode`, `Place.host`,
+  `Place.embedded`), and the things that can be touched are asked by that language: in a part of markup (HTML, XML, CSS) the
+  references to files (`href`, `src`, `url(...)`) and ids are those of a markup file whatever the file is, in a part of SQL or
+  JavaScript the index is asked for the declarations of that language only, and the paths that PHP builds from `__DIR__` are the
+  PHP's only. Ctrl+right-click on an element of an HTML part opens the element menu (selectors, XPath) with the line of the file.
+- **Diagnostics**: each part is checked as a file of its language is (JSON and XML syntax, duplicate ids, CSS braces, JavaScript
+  syntax, the `ENGINE=` checks of SQL) at its line of the file; its PHP is made names of the same length first (digits for JSON),
+  each hole with a name of its own, and nothing is reported at the PHP of a hole. The severities are the ones of the check
+  (`ogmkdev_diagnostic_<code>`).
+- **TODO words**: the comments of a part are those of its language (`-- TODO` in SQL, `<!-- TODO -->` in HTML); the other
+  heredocs and nowdocs are strings of the PHP, and a line in one that looks like a comment (`// TODO`) is text.
+
+The frame sends the colours of the file with the parts as rows `start stop @mode` followed by the rows of the holes
+(`ogmkdev/syntax.py`), the tests are `tests/test_injection.py` (no window), `tests/test_ui_frame_parts.py` (a real frame, real
+mouse and keys) and `howl/spec/syntax_spans_spec.moon` and `howl/spec/editing/templates_spec.moon` on the Howl side.
 
 ## Base and source origins
 
@@ -618,6 +654,10 @@ name: it shows the default of another place of that name (`<${tag:div}>$0</${tag
 as written when there is none. `$0` is where the cursor goes at the end, `$$` is a dollar in front of a
 variable (`$${name:x}` is `$x`) and any other `$` is text. The lines of a template after the first one are
 indented like the line that gets it.
+
+The templates that Ctrl+Space offers are those of the language at the cursor: in a part of a file in another language (the text
+of a PHP heredoc named `SQL`, see *Languages inside languages*) they are the built-in templates of that language, not the ones of the
+file; a configured template belongs to the language of the file.
 
 The popup is `howl/lib/howl/ui/template_popup.moon`, the places are `howl/lib/howl/editing/template_session.moon`, and
 `howl/lib/howl/editing/templates.moon` ties them to Ctrl+Space. Their specs are `howl/spec/editing/templates_spec.moon`,

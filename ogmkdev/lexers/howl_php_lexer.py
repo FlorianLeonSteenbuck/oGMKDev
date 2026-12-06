@@ -7,12 +7,12 @@ which also serves the parser; this module is Howl's own PHP.
 """
 
 import re
-from typing import List
+from typing import List, Tuple
 
 from .dsl import (ANY, EOS, Rule, alpha, any_of, blank, capture, compose, digit, eol, float_number, hexadecimal,
                   hexadecimal_float, lexer, match_back, octal, scan_until, sequence, span, sub_lex, upper, word)
 from .html_lexer import GRAMMAR as HTML_GRAMMAR
-from .peg import Cg, P, R, S, Token
+from .peg import Cg, P, R, S, Subject, Token
 
 PHP_KEYWORDS = (
     "__halt_compiler", "abstract", "and", "array", "as", "break", "bool", "callable", "case", "catch", "class",
@@ -143,3 +143,26 @@ def tokenize_for(source: str) -> List[Token]:
     if _STARTS_WITH_TAG.match(source.encode("utf-8")[:30]):
         return tokenize(source)
     return tokenize_embedded(source)
+
+
+def interpolations(text: str) -> List[Tuple[int, int]]:
+    """The stretches of the text of a heredoc that are PHP, as offsets in the text: where Howl's rule of an interpolation
+    matches (``$name``, ``$name->member``, ``$name[key]``, ``{$expression}``). The text is walked as the rule of the text of a
+    heredoc walks it: a backslash takes the character after it, so ``\\$name`` is text, and a ``$`` or ``{`` starts an
+    interpolation where the rule matches."""
+    subject = Subject(text)
+    found: List[Tuple[int, int]] = []
+    position, size = 0, len(text)
+    while position < size:
+        char = text[position]
+        if char == "\\":
+            position += 2
+            continue
+        if char in "${":
+            end = rules["interpolation"].match(subject, position, [])
+            if end > position:
+                found.append((position, end))
+                position = end
+                continue
+        position += 1
+    return found

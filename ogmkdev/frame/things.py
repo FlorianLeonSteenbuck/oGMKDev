@@ -6,6 +6,12 @@ has (``ctrl_click``, ``middle_click`` ...), and answers with what happens (``Go`
 handlers and nothing is listened to. The ``Surface`` of the application asks the providers of this module what is at a place
 (``definitions_at``, ``file_links_at``), so the things are found again each time, from the current index and the current text.
 
+A file can hold parts that are written in another language (the text of a PHP heredoc named SQL or HTML, see
+``ogmkdev.injection``). The editor tells the language at the pointer (``Place.mode``), and the providers answer by that language:
+in a part of markup the references to files and ids are those of a markup file, in a part of SQL, JavaScript or CSS the
+declarations of that language are what the index is asked for, and the paths that a PHP file builds from ``__DIR__`` belong to
+the PHP of the file only.
+
 This module knows no toolkit. What a thing cannot answer with a plain reaction (a list of definitions, a pane beside the
 editor, the clipboard) it asks of a ``Navigator``, which the frame is.
 """
@@ -20,7 +26,7 @@ try:  # typing.Protocol is there from Python 3.8
 except ImportError:  # pragma: no cover
     Protocol = object  # type: ignore
 
-from .. import markup, php_paths
+from .. import injection, languages, markup, php_paths
 from ..index import PHP_EXTENSIONS
 from ..kit.interact import Do, Go, Place, Pointer, Spanning, Toast
 
@@ -138,11 +144,19 @@ class FileLink(Spanning):
 # --------------------------------------------------------------------------------------------------------- providers
 
 
-def definitions_at(index_of: Callable[[], Any], markup_enabled: Callable[[str], bool],
+def _declared_in_mode(symbols: Sequence[Any], mode: str) -> List[Any]:
+    """The symbols declared in files of the language of a Howl mode: what a place in a part of that language is asked for."""
+    names = injection.MODE_LANGUAGES.get(mode, frozenset())
+    return [symbol for symbol in symbols if languages.detect(symbol.file).language in names]
+
+
+def definitions_at(index_of: Callable[[], Any], markup_enabled: Callable[..., bool],
                    navigator: Navigator) -> Callable[[Place], Iterable[Any]]:
     """The provider of the words that the index declares: ``index_of`` gives the index as it is now (None, or an index that is
     still empty, while it is being built), ``markup_enabled`` whether the ids and declarations of markup files are definitions
-    in a file (they are not in a PHP file). The question is only asked when the word has declarations."""
+    in a file (they are not in a PHP file; it is given the Howl mode of the part for a place in a part in another language).
+    The question is only asked when the word has declarations. A place in a part of the file that is written in another
+    language is asked for the declarations of that language only."""
 
     def provide(place: Place) -> List[Definition]:
         if not place.word:
@@ -153,27 +167,36 @@ def definitions_at(index_of: Callable[[], Any], markup_enabled: Callable[[str], 
         found = index.definitions(place.word)
         if not found:
             return []
-        if any(symbol.kind in ("id", "declaration") for symbol in found) and not markup_enabled(place.path):
+        if place.embedded:
+            found = _declared_in_mode(found, place.mode)
+            enabled = (lambda: markup_enabled(place.path, place.mode))
+        else:
+            enabled = (lambda: markup_enabled(place.path))
+        if any(symbol.kind in ("id", "declaration") for symbol in found) and not enabled():
             found = [symbol for symbol in found if symbol.kind not in ("id", "declaration")]
-            if not found:
-                return []
+        if not found:
+            return []
         return [Definition(place.path, place.line, place.word_start, place.word_end, place.word, found, navigator)]
 
     return provide
 
 
-def file_links_at(markup_enabled: Callable[[str], bool], navigator: Navigator,
+def file_links_at(markup_enabled: Callable[..., bool], navigator: Navigator,
                   base_of: Optional[Callable[[str], str]] = None) -> Callable[[Place], Iterable[Any]]:
     """The provider of the files that the text names. In a PHP file that is a path built from ``__DIR__`` (the file next to the
     PHP file), in a markup or style file the value of a reference (where ``markup_enabled`` says so), found next to the file that
-    holds it. References that are no files (``#id``, ``http://...``, ``mailto:``) are not links to a file."""
+    holds it. References that are no files (``#id``, ``http://...``, ``mailto:``) are not links to a file. A place in a part of
+    the file in another language is asked as that language is: the paths of the PHP are not looked for there, and the
+    references are those of a part of markup (HTML, XML, CSS) only."""
     base = base_of or os.path.dirname
 
     def provide(place: Place) -> List[FileLink]:
         if not place.text or not place.path or place.column < 1:
             return []
+        if place.embedded and place.mode not in injection.MARKUP_MODES:
+            return []
         here = base(place.path)
-        if os.path.splitext(place.path)[1].lower() in PHP_EXTENSIONS:
+        if not place.embedded and os.path.splitext(place.path)[1].lower() in PHP_EXTENSIONS:
             found = php_paths.path_span_at(place.text, place.column, here)
             if found is not None:
                 target, start, end = found
@@ -184,7 +207,7 @@ def file_links_at(markup_enabled: Callable[[str], bool], navigator: Navigator,
         value, start, end = span
         if not value or value.startswith("#") or "://" in value or value.startswith("mailto:"):
             return []
-        if not markup_enabled(place.path):
+        if not (markup_enabled(place.path, place.mode) if place.embedded else markup_enabled(place.path)):
             return []
         name = value.split("#", 1)[0].split("?", 1)[0]
         if not name:

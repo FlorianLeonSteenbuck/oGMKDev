@@ -2,17 +2,18 @@
 
 Keywords come from the setting ogmkdev_todo_keywords (``FIXME:1,TODO:3``: the number is the
 priority, 1 the most urgent). Comments are found per language: line comments (``//``, ``#``,
-``--``) and block comments (``/* */``, ``<!-- -->``); strings are skipped.
+``--``) and block comments (``/* */``, ``<!-- -->``); strings are skipped. A part of a file that is written in another
+language (the text of a PHP heredoc named SQL) has the comments of its language.
 """
 
 from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from . import languages
+from . import injection, languages
 
 DEFAULT_KEYWORDS = "FIXME:1,XXX:2,HACK:2,TODO:3,NOTE:5"
 # the keywords with a style of their own (Settings: Colors / TODO / <keyword>); the other keywords have the standard style
@@ -34,6 +35,19 @@ COMMENT_RULES: Dict[str, Tuple[Tuple[str, ...], Optional[Tuple[str, str]]]] = {
     "html": ((), ("<!--", "-->")),
     "markdown": ((), ("<!--", "-->")),
     "baredown": ((), ("<!--", "-->")),
+    "xml": ((), ("<!--", "-->")),
+    "svg": ((), ("<!--", "-->")),
+    "xslt": ((), ("<!--", "-->")),
+    "xsd": ((), ("<!--", "-->")),
+    "yaml": (("#",), None),
+    "bash": (("#",), None),
+    "ruby": (("#",), None),
+    "perl": (("#",), None),
+    "ini": ((";", "#"), None),
+    "lua": (("--",), ("--[[", "]]")),
+    "go": _C_LIKE,
+    "rust": _C_LIKE,
+    "c": _C_LIKE,
 }
 
 
@@ -57,11 +71,13 @@ def parse_keywords(text: str) -> List[Tuple[str, int]]:
 
 
 def comment_lines(text: str, line_markers: Sequence[str], block: Optional[Tuple[str, str]]) -> List[Tuple[int, str]]:
-    """(line number, comment text on that line) for every comment in ``text``."""
+    """(line number, comment text on that line) for every comment in ``text``. Quotes start a string, whose text has no
+    comments, except in markup (comments ``<!-- -->``), where an apostrophe or a quote is a character of the text."""
     found: List[Tuple[int, str]] = []
     line = 1
     index = 0
     end_of_text = len(text)
+    quotes = "" if block and block[0] == "<!--" else "\"'`"
     quote: Optional[str] = None
     while index < end_of_text:
         char = text[index]
@@ -77,7 +93,7 @@ def comment_lines(text: str, line_markers: Sequence[str], block: Optional[Tuple[
                 quote = None
             index += 1
             continue
-        if char in "\"'`":
+        if char in quotes:
             quote = char
             index += 1
             continue
@@ -101,7 +117,18 @@ def comment_lines(text: str, line_markers: Sequence[str], block: Optional[Tuple[
 
 
 def todos_in_text(path: str, text: str, keywords: Sequence[Tuple[str, int]], language: Optional[str] = None) -> List[Todo]:
+    """The TODO words in the comments of a text. The comments are those of the language of the file; a part of the file that
+    is written in another language (the text of a PHP heredoc named SQL, see :mod:`ogmkdev.injection`) has the comments of
+    its language, and the other heredocs and nowdocs are strings, with no comments in them."""
     language = language or languages.detect(path).language
+    found = _todos_in(path, injection.host_text(text, language), keywords, language)
+    for region in injection.regions(text, language, holes=False):
+        for todo in _todos_in(path, text[region.start:region.end], keywords, region.language):
+            found.append(replace(todo, line=todo.line + region.line - 1))
+    return sorted(found, key=lambda todo: todo.line)
+
+
+def _todos_in(path: str, text: str, keywords: Sequence[Tuple[str, int]], language: str) -> List[Todo]:
     rules = COMMENT_RULES.get(language)
     if not rules or not keywords:
         return []

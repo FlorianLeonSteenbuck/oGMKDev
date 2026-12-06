@@ -14,6 +14,10 @@ Checks and their default severities:
   SCSS and LESS (``css-braces``, error);
 * SQL ``ENGINE`` checks (``sql-unknown_engine`` warning, ``sql-not_supported`` warning).
 
+A PHP file can hold parts in other languages (the text of a heredoc named SQL, HTML, JSON ..., see :mod:`ogmkdev.injection`).
+Each part is checked as a file of its language is, with the PHP in it (``$name``, ``{$expression}``) made names of the same
+length; what is found in a part is reported at its line of the file, and nothing is reported at the PHP of the part.
+
 Severities are configurable per check in EditorConfig: ``ogmkdev_diagnostic_<code>`` with the
 values ``error``, ``warning``, ``hint`` or ``off`` (dashes become underscores, for example
 ``ogmkdev_diagnostic_php_match = off``). ``ogmkdev_diagnostics = off`` disables all checks.
@@ -22,10 +26,11 @@ Every diagnostic has a 1-based line and column.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
-from . import baredown, heredoc, markup, php_features, sql, standards
+from . import baredown, heredoc, injection, markup, php_features, sql, standards
 from .editorconfig import EditorSettings
 from .languages import Detection
 from .parsers import javascript as jsparser
@@ -36,6 +41,12 @@ from .parsers import php as phpparser
 JAVASCRIPT_LANGUAGES = ("ecmascript", "jsx", "typescript", "tsx")
 
 SEVERITIES = ("error", "warning", "hint", "off")
+
+# the line that a message of a check names ("duplicate id 'a' (first at line 3)"), which is a line of the part
+_FIRST_AT = re.compile(r"(first at line )(\d+)")
+
+# what an error hint underlines at its column: a name, with the $ of a PHP variable
+_IDENTIFIER = re.compile(r"\$?\w*")
 
 
 @dataclass(frozen=True)
@@ -53,6 +64,28 @@ def _position(text: str, offset: int):
     return line, column
 
 
+def hint_span(line_text: str, column: int) -> Tuple[int, int]:
+    """The columns (1-based, end exclusive) an error hint underlines: the identifier at the column."""
+    start = max(1, column)
+    match = _IDENTIFIER.match(line_text, start - 1)
+    width = len(match.group(0)) if match else 0
+    return start, start + max(1, width)
+
+
+def hint_place(lines: List[str], number: int, column: int) -> Tuple[int, int, int]:
+    """The line and the columns (1-based, end exclusive) that the hint of a finding at ``column`` of line ``number`` underlines in the
+    editor, ``lines`` being the text split at its line breaks. A hint stays inside the text, since Howl takes no mark beyond its end: a
+    finding at the end of the text (a missing ';' at the end of the file) is shown on the last character that is there, and the
+    empty line after the final line break has none, so the hint goes to the last line before it that has some."""
+    if number == len(lines):
+        while number > 1 and not lines[number - 1].rstrip("\r"):
+            number -= 1
+            column = len(lines[number - 1].rstrip("\r"))
+        column = min(column, max(1, len(lines[number - 1].rstrip("\r"))))
+    start, end = hint_span(lines[number - 1], column)
+    return number, start, end
+
+
 def severity_setting(custom: Dict[str, str], code: str, default: str) -> str:
     value = custom.get("ogmkdev_diagnostic_" + code.replace("-", "_"), "").strip().lower()
     return value if value in SEVERITIES else default
@@ -62,6 +95,43 @@ def analyze(text: str, detection: Detection, settings: Optional[EditorSettings] 
     custom = dict(settings.custom) if settings is not None else {}
     if custom.get("ogmkdiagnostics", custom.get("ogmkdev_diagnostics", "on")).strip().lower() == "off":
         return []
+    found = _checks(text, detection)
+    if detection.template is None:
+        found += _part_checks(text, detection)
+    if settings is not None:
+        for line, column, code, default, message in standards.problems(text, settings):
+            found.append(Diagnostic(line, column, default, code, message))
+    resolved: List[Diagnostic] = []
+    for item in found:
+        severity = severity_setting(custom, item.code, item.severity)
+        if severity != "off":
+            resolved.append(replace(item, severity=severity))
+    return sorted(resolved, key=lambda d: (d.line, d.column, d.code))
+
+
+def _part_checks(text: str, detection: Detection) -> List[Diagnostic]:
+    """What the checks of each part of the file that is written in another language find, at the lines of the file. The part is
+    read with the PHP in it made names (digits for JSON, which has no names), so a text with interpolations is a text of its
+    language; what the check finds at such a name is not a finding about the language, and is left out."""
+    found: List[Diagnostic] = []
+    for region in injection.regions(text, detection.language):
+        body = region.text(text, "1" if region.language == "json" else "x")
+        starts = [0]
+        for row in body.split("\n"):
+            starts.append(starts[-1] + len(row) + 1)
+        part = Detection(region.language, region.dialect, None, "part")
+        for item in _checks(body, part):
+            offset = region.start + starts[item.line - 1] + item.column - 1 if 0 < item.line <= len(starts) - 1 else -1
+            if offset >= 0 and not region.contains(offset):
+                continue
+            shift = region.line - 1
+            message = _FIRST_AT.sub(lambda match, by=shift: f"{match.group(1)}{int(match.group(2)) + by}", item.message)
+            found.append(replace(item, line=item.line + shift, message=message))
+    return found
+
+
+def _checks(text: str, detection: Detection) -> List[Diagnostic]:
+    """The checks of the language of a text, without the coding standards and before the severities are applied."""
     found: List[Diagnostic] = []
     if detection.language == "php" and detection.template is None:
         scan = heredoc.scan(text)
@@ -118,15 +188,7 @@ def analyze(text: str, detection: Detection, settings: Optional[EditorSettings] 
             else:
                 message = f"ENGINE={clause.name} is a MySQL/MariaDB table option; {dialect} does not support it"
             found.append(Diagnostic(line, column, "warning", f"sql-{clause.problem}", message))
-    if settings is not None:
-        for line, column, code, default, message in standards.problems(text, settings):
-            found.append(Diagnostic(line, column, default, code, message))
-    resolved: List[Diagnostic] = []
-    for item in found:
-        severity = severity_setting(custom, item.code, item.severity)
-        if severity != "off":
-            resolved.append(replace(item, severity=severity))
-    return sorted(resolved, key=lambda d: (d.line, d.column, d.code))
+    return found
 
 
 def summary(diagnostics: List[Diagnostic]) -> str:

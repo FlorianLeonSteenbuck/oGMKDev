@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 import gi
 
@@ -29,15 +28,6 @@ from .settings_dialog import SettingsDialog  # noqa: E402
 
 
 _HOWL_KINDS = {"error": "error", "warning": "warning", "hint": "hint"}
-_IDENTIFIER = re.compile(r"\$?\w*")
-
-
-def _hint_span(line_text: str, column: int) -> Tuple[int, int]:
-    """The columns (1-based, end exclusive) an error hint underlines: the identifier at the column."""
-    start = max(1, column)
-    match = _IDENTIFIER.match(line_text, start - 1)
-    width = len(match.group(0)) if match else 0
-    return start, start + max(1, width)
 
 
 def _read_lines(path: str) -> List[str]:
@@ -46,6 +36,14 @@ def _read_lines(path: str) -> List[str]:
             return handle.read().split("\n")
     except OSError:
         return []
+
+
+def _read_text(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
 
 
 def _cache_path(folder: str) -> str:
@@ -69,7 +67,13 @@ class AnalysisMixin:
         settings = self._settings_for(path)
         detection = languages.detect(path, settings.custom)
         registry = templates.registry_for(detection.language, detection.dialect, settings.custom, detection.template)
-        self.editors.templates(path, templates.howl_rows(registry))
+        rows = templates.howl_rows(registry)
+        if detection.template is None:  # the parts of a file in other languages (a PHP heredoc named SQL) have their own
+            text = self.editors.text(path)
+            parts = templates.part_rows(detection.language, text if text is not None else _read_text(path))
+            if parts:
+                rows = f"{rows}\n{parts}" if rows else parts
+        self.editors.templates(path, rows)
 
     # ------------------------------------------------------- doc comments
 
@@ -138,8 +142,8 @@ class AnalysisMixin:
                 kind = _HOWL_KINDS.get(item.severity)
                 if kind is None or not 0 < item.line <= len(lines):
                     continue
-                start, end = _hint_span(lines[item.line - 1], item.column)
-                rows.append((item.line, start, end, kind, f"{item.message} [{item.code}]"))
+                line, start, end = diagnostics.hint_place(lines, item.line, item.column)
+                rows.append((line, start, end, kind, f"{item.message} [{item.code}]"))
         self.editors.hints(path, rows)
         self.editors.todos(path, self._todo_marks(path, text))  # the TODO words have a source of their own
 

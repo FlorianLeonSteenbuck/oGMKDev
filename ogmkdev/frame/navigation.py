@@ -60,7 +60,8 @@ class NavigationMixin:
         it, for a command or a test that has no mouse."""
         status = self.editors.status() or {}
         path = status.get("path") or self.area.current_path() or ""
-        place = Place(path=path, line=status.get("line", 0), column=column, word=word, text=line)
+        place = Place(path=path, line=status.get("line", 0), column=column, word=word, text=line,
+                      mode=status.get("here", ""), host=status.get("mode", ""))
         self.pointers.click(PointerEvent("click", place, frozenset({"ctrl"}), 1, 1))
 
     # ------------------------------------------------------------------------ the place under the mouse

@@ -45,8 +45,9 @@ class PointerEvent:
 
 def pointer_event(row: str) -> Optional[PointerEvent]:
     """One row of ``Editors.take_pointer``: kind, path, line, column, the first column and the column after the last of the word,
-    x, y, button, presses, the modifiers (separated by commas), the word and the text of the line, tab separated; a ``leave`` has
-    the kind and the path only. None for a row that is none of these."""
+    x, y, button, presses, the modifiers (separated by commas), the word, the text of the line, the mode at the place and the
+    mode of the file (the last two may be left out), tab separated; a ``leave`` has the kind and the path only. None for a row
+    that is none of these."""
     fields = row.split("\t")
     if fields[0] == "leave":
         return PointerEvent("leave", Place(path=fields[1] if len(fields) > 1 else ""))
@@ -57,7 +58,7 @@ def pointer_event(row: str) -> Optional[PointerEvent]:
         return None
     line, column, first, last, x, y, button, presses = (int(number) for number in numbers)
     place = Place(path=fields[1], line=line, column=column, x=x, y=y, word=fields[11], word_start=first, word_end=last,
-                  text=fields[12])
+                  text=fields[12], mode=fields[13] if len(fields) > 13 else "", host=fields[14] if len(fields) > 14 else "")
     modifiers = frozenset(name for name in fields[10].split(",") if name)
     return PointerEvent(fields[0], place, modifiers, button, presses)
 
@@ -150,12 +151,13 @@ class Editors:
 
     def status(self) -> Optional[dict]:
         """The focused Howl editor: path, line, column, mode, whether it is modified, how many carets it has (the cursor and the
-        extra carets of a multiple selection) and whether column mode is on (None if there is no editor)."""
+        extra carets of a multiple selection), whether column mode is on and the mode at the cursor (``here``: the mode of the
+        part of the text in another language that the cursor is in, else the mode of the file); None if there is no editor."""
         buffer = ctypes.create_string_buffer(4096)
         if self._lib.howl_status(buffer, len(buffer)) != 0:
             return None
         fields = buffer.value.decode("utf-8", "replace").split("\t")
-        if len(fields) not in (4, 6) or not fields[0]:  # a library from before the carets was built has 4 fields
+        if len(fields) not in (4, 6, 7) or not fields[0]:  # a library from before the carets was built has 4 fields
             return None
         line, _, column = fields[1].partition(":")
         return {
@@ -164,8 +166,9 @@ class Editors:
             "column": int(column) if column.isdigit() else 1,
             "mode": fields[2],
             "modified": fields[3] == "modified",
-            "carets": int(fields[4]) if len(fields) == 6 and fields[4].isdigit() else 1,
-            "column_mode": len(fields) == 6 and fields[5] == "column",
+            "carets": int(fields[4]) if len(fields) >= 6 and fields[4].isdigit() else 1,
+            "column_mode": len(fields) >= 6 and fields[5] == "column",
+            "here": fields[6] if len(fields) == 7 else fields[2],
         }
 
     def changes(self, path: str, rows) -> bool:
@@ -306,9 +309,15 @@ class Editors:
         it tells what the view shows. None when there is none."""
         return self.call("style_now", f"{os.path.abspath(path)}\t{offset}") or None
 
+    def mode_at(self, path: str, offset: int) -> Optional[str]:
+        """The name of the Howl mode at a byte offset (1-based) of the buffer of ``path``: the mode of the file, or the mode of
+        the part of the text in another language that the offset is in. None when no editor shows the file."""
+        return self.call("mode_at", f"{os.path.abspath(path)}\t{offset}") or None
+
     def templates(self, path: str, rows: str) -> bool:
         """The code templates of ``path`` for Ctrl+Space in its Howl editors: one row per template,
-        "trigger<TAB>body" with the body escaped (see templates.howl_rows)."""
+        "trigger<TAB>body" with the body escaped (see templates.howl_rows). A row "@mode" ends the templates of the language
+        before it and begins those of the Howl mode ``mode``: the parts of the file in other languages have their own."""
         return self._lib.howl_templates(os.path.abspath(path).encode(), rows.encode("utf-8")) == 0
 
     def breakpoints(self) -> List[Tuple[str, int]]:
