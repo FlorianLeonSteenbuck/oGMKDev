@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from ogmkdev import runconfig
+from ogmkdev.kit.dialogs import Scripted
 from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase
 
 if GTK_AVAILABLE:
@@ -289,15 +290,6 @@ class RunMenuTests(FrameTestCase):
         self.assertIsNone(frame._debugger)
 
     def test_importing_a_kdevelop_project_opens_its_folder_with_the_run_configurations(self):
-        from gi.repository import Gio
-
-        class Chooser:  # what the file chooser answers: the chosen file
-            def __init__(self, path):
-                self.path = path
-
-            def get_file(self):
-                return Gio.File.new_for_path(self.path)
-
         frame = self.frame()
         kdevelop = os.path.join(self._directory.name, "imported")
         os.makedirs(kdevelop)
@@ -311,7 +303,8 @@ class RunMenuTests(FrameTestCase):
                          "[Launch Configurations][Launch Configuration 0]\nName=Run app\n"
                          "Type=nativeAppConfigType\n\n"
                          f"[Launch Configurations][Launch Configuration 0][Data]\nExecutable=file://{app}\n")
-        frame._on_kdevelop_chosen(Chooser(project), Gtk.ResponseType.ACCEPT)
+        frame.manage.dialogs.backend = Scripted(project)  # the file the user chooses
+        frame.import_kdevelop_project()
         self.assertEqual(frame.folder, os.path.abspath(kdevelop))
         self.assertEqual([row[0] for row in frame.run_store], ["Run app"])
         self.assertIn("1 run configuration(s)", frame.status.get_text())

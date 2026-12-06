@@ -191,12 +191,18 @@ class SaveNewFileTests(FrameTestCase):
         self.assertTrue(pump_until(lambda: not os.path.isabs((frame.editors.status() or {}).get("path", "/")), timeout=20),
                         "the new editor has no file")
         frame.save_as()  # this raised AttributeError (GTK 4 has no overwrite confirmation to switch on)
-        native = frame._save_native
-        self.assertIsNotNone(native)
+        waiting = frame.manage.dialogs.backend.open  # the dialogs that wait for an answer
+        self.assertEqual(1, len(waiting))
+        native = waiting[-1]
+        self.assertIsInstance(native, Gtk.FileChooserNative)
+        self.assertEqual("Save As", native.get_title())
+        self.assertEqual(Gtk.FileChooserAction.SAVE, native.get_action())
         self.assertTrue(pump_until(lambda: native.get_current_folder() is not None, timeout=10), "the dialog shows a folder")
         self.assertEqual(self.folder, native.get_current_folder().get_path())
         self.assertEqual("untitled.txt", native.get_current_name())
+        self.assertIsNotNone(frame.manage.windows.modal(), "the question holds the input while it waits")
         native.destroy()
+        waiting.clear()
 
     def test_a_buffer_without_a_file_is_saved_as_the_file_it_is_named(self):
         frame = self.frame()

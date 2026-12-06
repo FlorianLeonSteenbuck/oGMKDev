@@ -14,6 +14,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
+from .adapters import OwnFolderChooser  # noqa: E402
+
 APP_TITLE = "oGMKDev"
 
 
@@ -27,7 +29,7 @@ class StartWindow(Gtk.ApplicationWindow):
         self.set_default_size(640, 420)
         self._folders: List[str] = list(folders)
         self._on_chosen = on_chosen
-        self._native = None  # the folder chooser while it is open
+        self._choose_folder = OwnFolderChooser(self)  # no frame yet: the window asks for the folder itself
 
         heading = Gtk.Label(label="Open a project", xalign=0)
         heading.add_css_class("title-3")
@@ -88,12 +90,4 @@ class StartWindow(Gtk.ApplicationWindow):
             self.choose(row.get_index())
 
     def _open_other(self) -> None:
-        native = Gtk.FileChooserNative.new("Open Folder", self, Gtk.FileChooserAction.SELECT_FOLDER, "Open", "Cancel")
-        self._native = native  # kept until the dialog answers
-        native.connect("response", self._on_other_response)
-        native.show()
-
-    def _on_other_response(self, native, response) -> None:
-        if response == Gtk.ResponseType.ACCEPT and native.get_file() is not None:
-            self._on_chosen(native.get_file().get_path())
-        self._native = None
+        self._choose_folder("Open Folder", "Open", self._on_chosen)

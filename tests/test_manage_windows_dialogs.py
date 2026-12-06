@@ -16,10 +16,11 @@ TOOL = Window("tests-tool", "Tests", "tool", default=Geometry(10, 20, 400, 300))
 
 
 class FakeToolkit:
-    """What makes the windows: a window is a dict, and the user can move it."""
+    """What makes the windows: a window is a dict, and the user can move it and close it. Like GTK 4 it says nothing when a window
+    is destroyed: the windows facade has to ask whether a window is still there."""
 
     def __init__(self):
-        self.created, self.destroyed, self.presented = [], [], []
+        self.created, self.destroyed, self.presented, self.watched, self.gone = [], [], [], [], []
 
     def create(self, window, geometry):
         handle = {"name": window.name, "geometry": geometry}
@@ -31,9 +32,27 @@ class FakeToolkit:
 
     def destroy(self, handle):
         self.destroyed.append(handle["name"])
+        self.gone.append(handle)
 
     def geometry(self, handle):
         return handle["geometry"]
+
+    def alive(self, handle):
+        return not any(handle is gone for gone in self.gone)
+
+    def watch(self, handle, closing):
+        self.watched.append((handle, closing))
+
+    def user_closes(self, handle):
+        """The close button: the watchers hear that the window is asked to close, then it is gone."""
+        for watched, closing in list(self.watched):
+            if watched is handle:
+                closing()
+        self.gone.append(handle)
+
+    def vanishes(self, handle):
+        """The window is destroyed by the program that made it, without the facade: nobody says anything."""
+        self.gone.append(handle)
 
 
 class WindowsTests(unittest.TestCase):
@@ -72,6 +91,58 @@ class WindowsTests(unittest.TestCase):
         self.assertTrue(self.windows.closed("tests-tool"))
         self.assertEqual([], self.toolkit.destroyed)    # it is gone already: nothing to destroy
         self.assertEqual(Geometry(5, 5, 500, 500), self.windows.open(TOOL)["geometry"])
+
+    def test_a_window_the_user_closes_is_gone_and_comes_back_where_it_was(self):
+        handle = self.windows.open(TOOL)
+        handle["geometry"] = Geometry(5, 5, 500, 500)
+        self.toolkit.user_closes(handle)  # the toolkit said that the window is asked to close: its place is read then
+        self.assertFalse(self.windows.is_open("tests-tool"))
+        self.assertIsNone(self.windows.handle("tests-tool"))
+        self.assertEqual([], self.toolkit.destroyed, "it is gone already: nothing to destroy")
+        self.assertEqual(Geometry(5, 5, 500, 500), self.windows.open(TOOL)["geometry"])
+
+    def test_a_window_that_went_without_a_word_is_not_open(self):
+        handle = self.windows.open(TOOL, Geometry(1, 2, 300, 200))
+        modal = self.windows.open(Window("ask", "Ask", "dialog", modal=True))
+        self.assertEqual("ask", self.windows.modal())
+        self.toolkit.vanishes(modal)
+        self.assertIsNone(self.windows.modal(), "a modal window that is gone holds no input")
+        self.assertEqual(["tests-tool"], self.windows.names())
+        self.toolkit.vanishes(handle)
+        self.assertFalse(self.windows.is_open("tests-tool"))
+        self.assertEqual([], self.windows.describe())
+
+    def test_the_name_of_a_window_that_went_without_a_word_can_be_opened_again(self):
+        old = self.windows.open(TOOL)
+        self.toolkit.vanishes(old)
+        new = self.windows.open(TOOL)
+        self.assertIsNot(old, new)
+        self.assertIs(new, self.windows.handle("tests-tool"))
+
+    def test_a_window_the_program_closes_is_closed(self):
+        self.windows.open(TOOL)
+        self.assertTrue(self.windows.close("tests-tool"))
+        self.assertEqual(["tests-tool"], self.toolkit.destroyed)
+        self.assertFalse(self.windows.is_open("tests-tool"))
+        self.assertFalse(self.windows.close("tests-tool"))
+
+    def test_every_window_that_is_made_or_adopted_is_watched(self):
+        handle = self.windows.open(TOOL)
+        main = {"name": "main", "geometry": Geometry()}
+        self.windows.adopt(Window("main", "oGMKDev", "main"), main)
+        self.windows.adopt(Window("question-1", "Sure?", "dialog", modal=True))  # no window of the toolkit's: nothing to watch
+        self.assertEqual([handle, main], [watched for watched, _closing in self.toolkit.watched])
+
+    def test_an_older_window_that_asks_to_close_late_does_not_change_the_one_that_has_its_name_now(self):
+        old = self.windows.open(TOOL)
+        self.windows.close("tests-tool")
+        new = self.windows.open(TOOL, Geometry(9, 9, 900, 900))
+        old["geometry"] = Geometry(1, 1, 111, 111)
+        self.toolkit.user_closes(old)  # the old window says it closes again
+        self.assertTrue(self.windows.is_open("tests-tool"))
+        self.assertIs(new, self.windows.handle("tests-tool"))
+        self.windows.close("tests-tool")
+        self.assertEqual(Geometry(9, 9, 900, 900), self.windows.registry.geometry("tests-tool"))
 
     def test_closing_a_window_that_is_not_open_is_not_an_error(self):
         self.assertFalse(self.windows.close("nothing"))
@@ -117,6 +188,28 @@ class KeptWindowsTests(unittest.TestCase):
         self.assertIsNone(second.load())
         self.assertEqual(Geometry(40, 50, 700, 550), second.open(TOOL)["geometry"])
 
+    def test_only_the_places_of_the_main_and_the_tool_windows_are_kept(self):
+        windows = Windows(FakeToolkit(), storage=self.storage)
+        windows.open(TOOL)
+        windows.adopt(Window("main", "oGMKDev", "main"), {"name": "main", "geometry": Geometry(0, 0, 1500, 900)})
+        windows.adopt(Window("question-1", "Sure?", "dialog", modal=True))  # a question: no window of the toolkit's
+        windows.adopt(Window("dialog-1", "Settings", "dialog", modal=True), {"name": "dialog-1", "geometry": Geometry()})
+        windows.open(Window("hint", "", "popup"))
+        self.assertNotIsInstance(windows.save(), Failure)
+        kept = self.storage.namespace("ui", "global").get("windows")["geometry"]
+        self.assertEqual(["main", "tests-tool"], sorted(kept), "a dialog opens over its window, a popup next to the pointer")
+
+    def test_the_place_of_a_window_that_was_not_opened_this_time_stays_kept(self):
+        first = Windows(FakeToolkit(), storage=self.storage)
+        first.open(TOOL)["geometry"] = Geometry(40, 50, 700, 550)
+        first.save()
+        second = Windows(FakeToolkit(), storage=self.storage)
+        second.load()
+        self.assertNotIsInstance(second.save(), Failure)  # a session in which the window was never opened
+        third = Windows(FakeToolkit(), storage=self.storage)
+        third.load()
+        self.assertEqual(Geometry(40, 50, 700, 550), third.open(TOOL)["geometry"])
+
     def test_nothing_saved_is_not_a_failure(self):
         self.assertIsNone(Windows(FakeToolkit(), storage=self.storage).load())
 
@@ -146,6 +239,14 @@ class DialogsTests(unittest.TestCase):
         self.assertEqual(["Yes it is", "yes", "b"], got)
         self.assertEqual([Text, Confirm, Choice], [type(request) for request in backend.shown])
         self.assertEqual(3, len(dialogs.asked))
+
+    def test_the_backend_may_be_replaced_and_the_next_question_goes_to_it(self):
+        dialogs = Dialogs(Scripted("first"))
+        got = []
+        dialogs.text("Name", "Name:", got.append)
+        dialogs.backend = Scripted("second")
+        dialogs.text("Name", "Name:", got.append)
+        self.assertEqual(["first", "second"], got)
 
     def test_a_cancelled_question_calls_nothing(self):
         dialogs = Dialogs(Scripted(None, None))
@@ -203,6 +304,20 @@ class DialogsTests(unittest.TestCase):
         closers[0]()
         self.assertIsNone(dialogs.windows.modal())
         self.assertFalse(dialogs.windows.is_open(name))
+
+    def test_a_dialog_window_of_the_application_has_a_name_and_is_open_once(self):
+        dialogs = Dialogs()
+        opened = []
+
+        def open_window(closed):
+            opened.append(closed)
+            return {"title": "Settings"}
+
+        self.assertEqual("settings", dialogs.custom("Settings", open_window, modal=True, name="settings"))
+        self.assertIsNone(dialogs.custom("Settings", open_window, modal=True, name="settings"), "it is open already")
+        self.assertEqual(1, len(opened), "the second window was not made")
+        opened[0]()
+        self.assertEqual("settings", dialogs.custom("Settings", open_window, modal=True, name="settings"))
 
     def test_a_dialog_window_that_cannot_open_is_not_left_behind(self):
         dialogs = Dialogs()

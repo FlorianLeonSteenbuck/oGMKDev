@@ -251,18 +251,13 @@ class ToolsMixin:
         if not revisions:
             self.set_status("no revisions to extract")
             return
-        self._patch_native = Gtk.FileChooserNative.new("Extract Patch Set", self, Gtk.FileChooserAction.SAVE,
-                                                       "Save", "Cancel")
-        self._patch_native.set_current_name(os.path.basename(self._history_path) + ".patch")
-        self._patch_native.connect("response", lambda native, response: self._write_patch(native, response,
-                                                                                         revisions))
-        self._patch_native.show()
+        self.manage.dialogs.file("Extract Patch Set", lambda filename: self._write_patch(filename, revisions), accept="Save",
+                                 save=True, name=os.path.basename(self._history_path) + ".patch")
 
-    def _write_patch(self, native, response, revisions) -> None:
-        if response == Gtk.ResponseType.ACCEPT and native.get_file():
-            filename = native.get_file().get_path()
-            self.local_history.extract_patch(revisions, filename, self.folder)
-            self.set_status(f"patch set of {len(revisions)} revision(s) written to {filename}")
+    def _write_patch(self, filename: str, revisions) -> None:
+        """The answer of the chooser: the file the patch set of the revisions is written to."""
+        self.local_history.extract_patch(revisions, filename, self.folder)
+        self.set_status(f"patch set of {len(revisions)} revision(s) written to {filename}")
 
     def show_local_history(self) -> None:
         """Edit > Local History: the History tab of the left panel, with the revisions of the open file."""
@@ -280,25 +275,16 @@ class ToolsMixin:
         if len(revisions) < 2:
             self.set_status("the history has no change to export yet")
             return
-        self._patch_native = Gtk.FileChooserNative.new("Export History as Patch", self,
-                                                       Gtk.FileChooserAction.SAVE, "Save", "Cancel")
-        self._patch_native.set_current_name(os.path.basename(path) + ".patch")
-        self._patch_native.connect("response", lambda native, response: self._write_patch(native, response,
-                                                                                         revisions))
-        self._patch_native.show()
+        self.manage.dialogs.file("Export History as Patch", lambda filename: self._write_patch(filename, revisions),
+                                 accept="Save", save=True, name=os.path.basename(path) + ".patch")
 
     def export_documentation(self) -> None:
         """Asks for a folder and writes the declarations of the index with their doc comments there as HTML."""
         self._ensure_index()
-        self._docs_native = Gtk.FileChooserNative.new("Export Documentation", self,
-                                                      Gtk.FileChooserAction.SELECT_FOLDER, "Export", "Cancel")
-        self._docs_native.connect("response", self._write_documentation)
-        self._docs_native.show()
+        self.manage.dialogs.folder("Export Documentation", self._write_documentation, accept="Export")
 
-    def _write_documentation(self, native, response) -> None:
-        if response != Gtk.ResponseType.ACCEPT or not native.get_file():
-            return
-        folder = native.get_file().get_path()
+    def _write_documentation(self, folder: str) -> None:
+        """The answer of the chooser: the folder the documentation is written to."""
         result = htmldoc.export(self.index, folder, title=os.path.basename(self.folder) or "Documentation")
         self.set_status(f"documentation: {result.declarations} declarations, {result.documented} with a doc "
                         f"comment, written to {folder} (open index.html)")

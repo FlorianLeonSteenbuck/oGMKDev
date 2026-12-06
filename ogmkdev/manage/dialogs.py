@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 from typing import Any, Callable, List, Optional, Sequence
 
+from ..kit import Failure
 from ..kit.dialogs import Answer, Backend, Dialogs as Questions, Request, Scripted
 from ..kit.windows import Window
 from .windows import Windows
@@ -20,10 +21,11 @@ TITLE_OF = {"Message": "title", "Confirm": "title", "Text": "title", "Choice": "
 
 
 class Tracked:
-    """A backend that keeps the windows facade informed: a question is a modal window while it waits for the answer."""
+    """A backend that keeps the windows facade informed: a question is a modal window while it waits for the answer. It asks the
+    backend of the facade it belongs to as that is when the question comes, so a backend that is put in later is the one that asks."""
 
-    def __init__(self, backend: Backend, windows: Windows) -> None:
-        self.backend = backend
+    def __init__(self, owner: "Dialogs", windows: Windows) -> None:
+        self.owner = owner
         self.windows = windows
         self._numbers = itertools.count(1)
 
@@ -35,14 +37,14 @@ class Tracked:
             self.windows.closed(name)
             answer(value)
 
-        self.backend.show(request, answered)
+        self.owner.backend.show(request, answered)
 
 
 class Dialogs:
     def __init__(self, backend: Optional[Backend] = None, windows: Optional[Windows] = None) -> None:
         self.windows = windows or Windows()
-        self.backend: Backend = backend or Scripted()
-        self.questions = Questions(Tracked(self.backend, self.windows))
+        self.backend: Backend = backend or Scripted()  # whatever shows the questions; it may be replaced (a test scripts the answers)
+        self.questions = Questions(Tracked(self, self.windows))
         self._custom = itertools.count(1)
 
     # the questions: the kit's own methods
@@ -54,8 +56,8 @@ class Dialogs:
         self.questions.confirm(title, text, on_yes, on_no, yes, no)
 
     def text(self, title: str, label: str, on_ok: Callable[[str], None], default: str = "",
-             validate: Optional[Callable[[str], Optional[str]]] = None) -> None:
-        self.questions.text(title, label, on_ok, default, validate)
+             validate: Optional[Callable[[str], Optional[str]]] = None, empty: bool = False) -> None:
+        self.questions.text(title, label, on_ok, default, validate, empty)
 
     def choice(self, title: str, label: str, options: Sequence[str], on_choice: Callable[[str], None],
                default: int = 0) -> None:
@@ -68,18 +70,21 @@ class Dialogs:
              start: str = "", name: str = "") -> None:
         self.questions.file(title, on_chosen, accept, save, start, name)
 
-    def custom(self, title: str, open_window: Callable[[Callable[[], None]], Any], modal: bool = False) -> Optional[str]:
+    def custom(self, title: str, open_window: Callable[[Callable[[], None]], Any], modal: bool = False,
+               name: Optional[str] = None) -> Optional[str]:
         """A dialog window of the application's own (settings, run configurations): ``open_window(closed)`` makes and
-        shows it and returns it, and ``closed`` is what it calls when it closes. The window is tracked as a dialog;
-        its name, or None when ``open_window`` failed."""
-        name = f"dialog-{next(self._custom)}"
-        self.windows.adopt(Window(name, title, "dialog", modal=modal))
+        shows it and returns it, and ``closed`` is what it calls when it closes (a window that the toolkit does not have any
+        more is closed without it). The window is tracked as a dialog under ``name``, or under a number; its name, or None when
+        ``open_window`` failed or the name is open already (``open_window`` is not called then)."""
+        name = name or f"dialog-{next(self._custom)}"
+        if isinstance(self.windows.adopt(Window(name, title, "dialog", modal=modal)), Failure):
+            return None
         try:
             handle = open_window(lambda: self.windows.closed(name))
         except Exception:
             self.windows.closed(name)
             return None
-        self.windows._handles[name] = handle
+        self.windows.attach(name, handle)
         return name
 
     @property

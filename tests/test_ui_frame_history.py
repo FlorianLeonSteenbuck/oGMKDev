@@ -35,23 +35,15 @@ def _pump_until(predicate, timeout=30.0) -> bool:
     return False
 
 
-class _Chooser:
-    """Stands in for the file chooser: its response hands over the file it was given."""
-
-    def __init__(self, path):
-        self._file = Gio.File.new_for_path(path)
-
-    def get_file(self):
-        return self._file
-
-
 @unittest.skipUnless(GTK_AVAILABLE, "needs GTK 4, a display and libhowl.so")
 class ExportHistoryPatchTests(unittest.TestCase):
     def setUp(self):
         self._directory = tempfile.TemporaryDirectory()
         self.folder = self._directory.name
         self._old_data_home = os.environ.get("XDG_DATA_HOME")
+        self._old_config_home = os.environ.get("XDG_CONFIG_HOME")
         os.environ["XDG_DATA_HOME"] = os.path.join(self.folder, "data")  # the frame's history goes here
+        os.environ["XDG_CONFIG_HOME"] = os.path.join(self.folder, "config")  # and the places of its windows
         self.shop = os.path.join(self.folder, "Shop.php")
         with open(self.shop, "w", encoding="utf-8") as handle:
             handle.write("<?php\nclass Shop {}\n")
@@ -65,10 +57,11 @@ class ExportHistoryPatchTests(unittest.TestCase):
 
     def tearDown(self):
         self.frame.close()  # stops the frame's status poll
-        if self._old_data_home is None:
-            os.environ.pop("XDG_DATA_HOME", None)
-        else:
-            os.environ["XDG_DATA_HOME"] = self._old_data_home
+        for variable, old in (("XDG_DATA_HOME", self._old_data_home), ("XDG_CONFIG_HOME", self._old_config_home)):
+            if old is None:
+                os.environ.pop(variable, None)
+            else:
+                os.environ[variable] = old
         self._directory.cleanup()
 
     def test_a_file_without_a_change_has_nothing_to_export(self):
@@ -80,7 +73,7 @@ class ExportHistoryPatchTests(unittest.TestCase):
         revisions = self.frame.local_history.revisions(self.shop)
         self.assertGreaterEqual(len(revisions), 2)
         destination = os.path.join(self.folder, "shop.patch")
-        self.frame._write_patch(_Chooser(destination), Gtk.ResponseType.ACCEPT, revisions)
+        self.frame._write_patch(destination, revisions)  # the answer of the chooser is the file to write
         with open(destination, encoding="utf-8") as handle:
             patch = handle.read()
         self.assertIn("-class Shop {}", patch)

@@ -20,6 +20,16 @@ class DialogsTests(unittest.TestCase):
             self.dialogs.text("t", "l", self.got.append)
         self.assertEqual(["hello"], self.got)
 
+    def test_an_empty_line_is_an_answer_only_where_the_question_allows_it(self):
+        self.backend.feed("", "  ", "", None)
+        self.dialogs.text("t", "l", self.got.append)  # nothing to answer: refused
+        self.dialogs.text("t", "l", self.got.append, empty=True)  # blanks make the empty answer
+        self.dialogs.text("t", "l", self.got.append, empty=True)
+        self.dialogs.text("t", "l", self.got.append, empty=True)  # a cancel is still no answer
+        self.assertEqual(["", ""], self.got)
+        self.assertFalse(self.backend.shown[0].empty)
+        self.assertTrue(self.backend.shown[1].empty)
+
     def test_a_text_the_check_refuses_is_no_answer(self):
         check = lambda text: "no spaces" if " " in text else None
         self.backend.feed("a b", "ab")

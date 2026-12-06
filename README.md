@@ -31,6 +31,15 @@ frame's layout, not a separate window. Details: `howl/OGMKDEV.md`.
   the index; Search Everywhere and Quick Open.
 - Settings > Preferences edits the global settings; the frame is a single window per session: starting it
   again with files hands them to the running frame.
+- Windows and dialogs are the facades of `ogmkdev/manage/` (`Manage.windows`, `Manage.dialogs`); GTK is only their adapter, in
+  `ogmkdev/frame/adapters.py`. The frame is the main window of the windows facade and comes up at the size it had when it was
+  closed (maximized or not); the windows of tools that a tab is dragged out into do the same (`tools-1`, `tools-2` ...). The
+  settings, the run configurations, the linked projects, the about box and the search are dialog windows of the facade: while one is
+  open, `windows.modal()` says so, and the toasts stay away. Every question of the frame (a yes or no, a line of text, a
+  choice, a folder, a file to open or to save) is a request of the dialogs facade (`ogmkdev/kit/dialogs.py`): `GtkDialogs` shows
+  it (an alert, a small window with the check of the answer under the entry, the chooser of the system), and a test swaps in a
+  `Scripted` backend that answers. A line of text is no answer when it is empty, unless the question takes it (`empty=True`: the
+  namespace and the imports of New Class, where "empty" means "from the folder" and "none").
 
 Screenshots (sample data in `samples/shop`):
 
@@ -837,6 +846,7 @@ thing through the real keys (xdotool on Xvfb).
 | `ogmkdev/icons/ogmkdev/` | the icon theme of the frame: symbolic SVGs, drawn by `tools/make_icons.py`; `ogmkdev/frame/icons.py` installs it |
 | `ogmkdev/kit/` | the kits: separate APIs (widgets, windows, dialogs, storage, settings, menus, interact, channels), standard library only, no kit uses another kit, nothing is an event (`tests/test_kit_rules.py` keeps these rules) |
 | `ogmkdev/manage/` | only the facades that hold the kits together (Widgets, Windows, Dialogs, Storage, Settings), the service manager and `Manage`, which the frame makes once; no GTK |
+| `ogmkdev/frame/adapters.py` | the GTK side of the Windows and Dialogs facades: `GtkToolkit` (makes, shows, measures and watches the windows) and `GtkDialogs` (shows the questions); `OwnFolderChooser` for a window that has no frame behind it |
 | `ogmkdev/settings.py` | the settings schema (key, label, category, kind, default, UI reference), the panels, and how a text becomes a typed value; no GTK |
 | `ogmkdev/othersettings/` | OtherSettings, ported from the Java library: typed providers (`SettingsTyp`), the settings that hold them |
 | `ogmkdev/frame/services_tab.py`, `services_view.py` | the Services tab: the services of the frame adopted into the service manager, and the table with its own bar cell |

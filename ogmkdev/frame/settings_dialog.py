@@ -33,6 +33,7 @@ from ..outcome import Failure  # noqa: E402
 from ..settings import (ATTACHED_KEY, Panel, Setting, SettingsStore, build_model, category_tree, choice_label,  # noqa: E402
                         folder_list, folders_text, in_category, in_scope, model_text, model_values, page_order, panels_in,
                         rows_of, search, set_model_text, text_of_rows, ui_of)
+from .adapters import FolderChooser, OwnFolderChooser  # noqa: E402
 from .explorer import FolderExplorer  # noqa: E402
 from .panels import _scrolled  # noqa: E402
 from .setting_controls import (ConnectionRow, ListEditor, PairRow, RuleRow, Segmented, StylePreview, SwitchList, TemplateRow,  # noqa: E402
@@ -82,10 +83,11 @@ class SettingsDialog(Gtk.Window):
     """The dialog for one scope: "global" (Preferences) or "project" (the project's .editorconfig)."""
 
     def __init__(self, parent: Gtk.Window, store: SettingsStore, scope: str, select: str,
-                 on_saved: Callable[[Dict[str, str]], None]) -> None:
+                 on_saved: Callable[[Dict[str, str]], None], choose_folder: Optional[FolderChooser] = None) -> None:
         super().__init__(title="Preferences" if scope == "global" else "Project Settings",
                          transient_for=parent, modal=True)
         self.set_default_size(860, 580)
+        self._choose_folder = choose_folder or OwnFolderChooser(self)  # how a folder is asked for (the frame's dialogs)
         self.store = store
         self.scope = scope
         self.on_saved = on_saved
@@ -442,20 +444,13 @@ class SettingsDialog(Gtk.Window):
     def _attach_folder(self, folders: List[str], changed: Callable[[], None]) -> None:
         """Asks for a folder and attaches it, kept relative to the project folder. The project folder itself is not
         attached again, and a folder that is attached already is not listed twice."""
-        native = Gtk.FileChooserNative.new("Attach a folder", self, Gtk.FileChooserAction.SELECT_FOLDER, "Attach",
-                                           "Cancel")
-        self._folder_native = native  # kept until the dialog answers
+        def answered(folder: str) -> None:
+            relative = os.path.relpath(folder, self.store.project_dir)
+            if relative != "." and relative not in folders:
+                folders.append(relative)
+                changed()
 
-        def answered(dialog, response) -> None:
-            if response == Gtk.ResponseType.ACCEPT and dialog.get_file() is not None:
-                relative = os.path.relpath(dialog.get_file().get_path(), self.store.project_dir)
-                if relative != "." and relative not in folders:
-                    folders.append(relative)
-                    changed()
-            self._folder_native = None
-
-        native.connect("response", answered)
-        native.show()
+        self._choose_folder("Attach a folder", "Attach", answered)
 
     def _update_reset(self, row: Row) -> None:
         setting, _control, reset = row

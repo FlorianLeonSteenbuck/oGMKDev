@@ -8,7 +8,7 @@ from typing import Callable, List, Optional
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gtk  # noqa: E402
 
 from .. import git as git_module  # noqa: E402
 from .. import search_everywhere as search  # noqa: E402
@@ -159,46 +159,13 @@ class PanelsMixin:
                           lambda: [git_module.commit(root, message) for root in sorted({c.root for c in staged})]))
 
     def confirm(self, title: str, detail: str, accept: str, on_accept: Callable[[], None]) -> None:
-        """A question with two answers in a native dialog: Cancel (the default) or ``accept``, which calls ``on_accept``."""
-        dialog = Gtk.AlertDialog()
-        dialog.set_message(title)
-        dialog.set_detail(detail)
-        dialog.set_buttons(["Cancel", accept])
-        dialog.set_cancel_button(0)
-        dialog.set_default_button(0)
+        """A question with two answers: Cancel (the default) or ``accept``, which calls ``on_accept``. The dialogs facade asks it."""
+        self.manage.dialogs.confirm(title, detail, on_accept, yes=accept)
 
-        def answered(source, result) -> None:
-            try:
-                answer = source.choose_finish(result)
-            except GLib.Error:  # dismissed with Escape or by closing the window
-                return
-            if answer == 1:
-                on_accept()
-
-        dialog.choose(self, None, answered)
-
-    def ask_text(self, title: str, label: str, on_ok: Callable[[str], None]) -> None:
-        window = Gtk.Window(title=title, transient_for=self, modal=True)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        entry = Gtk.Entry()
-        button = Gtk.Button(label="OK")
-        box.append(Gtk.Label(label=label, xalign=0))
-        box.append(entry)
-        box.append(button)
-        for margin in ("set_margin_start", "set_margin_end", "set_margin_top", "set_margin_bottom"):
-            getattr(box, margin)(10)
-
-        def finish(*_args) -> None:
-            text = entry.get_text().strip()
-            window.destroy()
-            if text:
-                on_ok(text)
-
-        button.connect("clicked", finish)
-        entry.connect("activate", finish)
-        window.set_child(box)
-        window.present()
-        entry.grab_focus()
+    def ask_text(self, title: str, label: str, on_ok: Callable[[str], None], empty: bool = False) -> None:
+        """A line of text, asked in a small window: ``on_ok`` gets it, unless the user cancelled or typed nothing (a question
+        that says what an empty answer means takes it with ``empty``)."""
+        self.manage.dialogs.text(title, label, on_ok, empty=empty)
 
     # ----------------------------------------------------------- TODOs
 
@@ -275,7 +242,7 @@ class PanelsMixin:
 
     def _search_window(self, title: str, categories) -> None:
         candidates = self._search_candidates()
-        window = Gtk.Window(title=title, transient_for=self, modal=True)
+        window = self.track_dialog("search", title, lambda: Gtk.Window(title=title, transient_for=self, modal=True))
         window.set_default_size(680, 460)
         entry = Gtk.Entry(placeholder_text="type to filter, Enter opens, Up and Down move")
         store = Gtk.ListStore(str, str, str, object)  # kind, name, where, Candidate

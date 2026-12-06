@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import NamedTuple, Optional, Sequence, Tuple, Union
+from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 import gi
 
@@ -27,6 +27,7 @@ from ogmkdev.preview import kind_of as preview_kind  # noqa: E402
 from . import icons, theme  # noqa: E402
 from .editors import EditorArea  # noqa: E402
 from .howl import Editors  # noqa: E402
+from .adapters import GtkDialogs, GtkToolkit  # noqa: E402
 from .links_dialog import LinksDialog  # noqa: E402
 from .menus import PENDING, fill_contexts, fill_menu_bar  # noqa: E402
 from .panels import PanelsMixin  # noqa: E402
@@ -44,6 +45,7 @@ from .navigation import NavigationMixin  # noqa: E402
 from .files import HIDDEN_NAMES, FilesMixin  # noqa: E402
 from .shell import GtkShell  # noqa: E402
 from ogmkdev.kit.menus import SEPARATOR, Item, Menu, Separator  # noqa: E402
+from ogmkdev.kit.windows import Geometry, Window as ManagedWindow  # noqa: E402
 from ogmkdev.manage import Manage  # noqa: E402
 
 LOOSE_LABEL = "Loose files"  # the tree entry for open files the tree does not show
@@ -99,6 +101,10 @@ def desktop_font() -> Tuple[str, float]:
     return family, (size * 0.75 if description.get_size_is_absolute() else size)  # an absolute size is in pixels
 
 
+# the main window of the windows facade: 1500 x 900 until the user has chosen another size
+MAIN_WINDOW = ManagedWindow("main", "oGMKDev", "main", default=Geometry(width=1500, height=900))
+
+
 def install_frame_css(mode: str, scheme: str) -> None:
     """The frame's colours from the palette of ``mode`` and ``scheme`` (ogmkdev/theme.py)."""
     global _frame_provider
@@ -132,7 +138,9 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.add_css_class("ogmkdev-frame")
         self.folder = os.path.abspath(folder)
         self.shell = GtkShell()  # the three tool sides and the tool windows; the widgets facade shows its layout in it
-        self.manage = Manage(self.folder, shell=self.shell)
+        self.manage = Manage(self.folder, shell=self.shell, toolkit=GtkToolkit(self), backend=GtkDialogs(self))
+        self.shell.registry = self.manage.windows  # a tool window is a window of the facade
+        self._adopt_main_window()
         fill_menu_bar(self.manage.menus)  # the menus of the frame are the first content of the menu kit
         fill_contexts(self.manage.contexts)
         self.widgets = self.manage.widgets
@@ -153,7 +161,6 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
             self.project_folders, SettingsStore(self.folder).effective_for(os.path.join(self.folder, "_")))
         self.editors = Editors()
         self.area = EditorArea(self)
-        self.set_default_size(1500, 900)
         self._install_actions()
         self._install_tool_actions()
         self._install_recent_actions()
@@ -730,17 +737,8 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         # a buffer without a file has its title as its "path" (no folder in it): the dialog opens in the folder of the project
         named = bool(info) and os.path.isabs(info["path"])
         folder = os.path.dirname(info["path"]) if named else self.folder
-        native = Gtk.FileChooserNative.new("Save As", self, Gtk.FileChooserAction.SAVE, "Save", "Cancel")
-        native.set_current_folder(Gio.File.new_for_path(folder))
-        native.set_current_name(os.path.basename(info["path"]) if named else "untitled.txt")
-        self._save_native = native  # kept until the dialog answers
-        native.connect("response", self._on_save_as_response)
-        native.show()
-
-    def _on_save_as_response(self, native, response) -> None:
-        if response == Gtk.ResponseType.ACCEPT and native.get_file() is not None:
-            self.save_as_path(native.get_file().get_path())
-        self._save_native = None
+        self.manage.dialogs.file("Save As", self.save_as_path, accept="Save", save=True, start=folder,
+                                 name=os.path.basename(info["path"]) if named else "untitled.txt")
 
     def save_as_path(self, target: str) -> bool:
         """Saves the text of the focused editor as ``target``: the file of that editor from now on. Its tab takes the name, the
@@ -810,13 +808,13 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
     def _new_class_named(self, file_name: str) -> None:
         if filetemplates.extension_of(file_name.strip()) == "php":
             self.ask_text("New class", "Namespace (empty: from the folder, - for none):",
-                          lambda namespace: self._new_class_imports(file_name, namespace))
+                          lambda namespace: self._new_class_imports(file_name, namespace), empty=True)
         else:
             self._new_class_imports(file_name, "")
 
     def _new_class_imports(self, file_name: str, namespace: str) -> None:
         self.ask_text("New class", "Imports, comma separated (empty for none):",
-                      lambda imports: self._create_class(file_name, namespace, imports))
+                      lambda imports: self._create_class(file_name, namespace, imports), empty=True)
 
     def _create_class(self, file_name: str, namespace: str, imports: str) -> None:
         """Writes a class file next to the current one (or in the folder), opens it with the cursor in the
@@ -905,6 +903,7 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
     def _on_close_request(self, _window) -> bool:
         """The window is closing: its status poll and its resources and services timers stop (a closed frame must not act
         on the Howl editors)."""
+        self.manage.windows.save()  # where the main window and the tool windows are, for the next start
         if self._poll_source:
             GLib.source_remove(self._poll_source)
             self._poll_source = 0
@@ -1015,55 +1014,36 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
     def import_kdevelop_project(self) -> None:
         """File > Import KDevelop Project...: the launch configurations of a KDevelop project (its .kdev4 file) become run
         configurations in the project's folder, and that folder is opened as the project. Its tree stays as it is."""
-        native = Gtk.FileChooserNative.new("Import KDevelop Project", self, Gtk.FileChooserAction.OPEN, "Import",
-                                           "Cancel")
-        self._kdevelop_native = native  # kept until the dialog answers
-        native.connect("response", self._on_kdevelop_chosen)
-        native.show()
+        self.manage.dialogs.file("Import KDevelop Project", self._import_kdevelop, accept="Import")
 
-    def _on_kdevelop_chosen(self, native, response) -> None:
-        if response == Gtk.ResponseType.ACCEPT and native.get_file() is not None:
-            path = native.get_file().get_path()
-            result = kdevelop_bridge.import_project(path)
-            if isinstance(result, Failure):
-                self.set_status(f"not imported: {result}")
-            else:
-                self.set_project(os.path.dirname(os.path.abspath(path)))
-                report = (f"KDevelop project imported: {len(result.written)} run configuration(s), "
-                          f"{len(result.existing)} kept, {len(result.skipped)} skipped")
-                self.set_status(report + (f" ({'; '.join(result.skipped)})" if result.skipped else ""))
-        self._kdevelop_native = None
+    def _import_kdevelop(self, path: str) -> None:
+        """The answer of the chooser: the .kdev4 file of the project that is imported."""
+        result = kdevelop_bridge.import_project(path)
+        if isinstance(result, Failure):
+            self.set_status(f"not imported: {result}")
+        else:
+            self.set_project(os.path.dirname(os.path.abspath(path)))
+            report = (f"KDevelop project imported: {len(result.written)} run configuration(s), "
+                      f"{len(result.existing)} kept, {len(result.skipped)} skipped")
+            self.set_status(report + (f" ({'; '.join(result.skipped)})" if result.skipped else ""))
 
     def import_jetbrains_project(self) -> None:
         """File > Import JetBrains Project...: the folder of a JetBrains project opens as the project. Its shared run
         configurations (.run and .idea/runConfigurations) are used where they are."""
-        native = Gtk.FileChooserNative.new("Import JetBrains Project", self, Gtk.FileChooserAction.SELECT_FOLDER,
-                                           "Import", "Cancel")
-        self._jetbrains_native = native  # kept until the dialog answers
-        native.connect("response", self._on_jetbrains_chosen)
-        native.show()
+        self.manage.dialogs.folder("Import JetBrains Project", self._import_jetbrains, accept="Import")
 
-    def _on_jetbrains_chosen(self, native, response) -> None:
-        if response == Gtk.ResponseType.ACCEPT and native.get_file() is not None:
-            result = jetbrains_import.import_project(native.get_file().get_path())
-            if isinstance(result, Failure):
-                self.set_status(f"not imported: {result}")
-            else:
-                self.set_project(result.folder)
-                listed = f"; listed only: {', '.join(result.listed)}" if result.listed else ""
-                self.set_status(f"JetBrains project: {len(result.runnable)} run configuration(s) can run here{listed}")
-        self._jetbrains_native = None
+    def _import_jetbrains(self, folder: str) -> None:
+        """The answer of the chooser: the folder of the JetBrains project that is imported."""
+        result = jetbrains_import.import_project(folder)
+        if isinstance(result, Failure):
+            self.set_status(f"not imported: {result}")
+        else:
+            self.set_project(result.folder)
+            listed = f"; listed only: {', '.join(result.listed)}" if result.listed else ""
+            self.set_status(f"JetBrains project: {len(result.runnable)} run configuration(s) can run here{listed}")
 
-    def _choose_folder(self, title: str, accept: str, on_chosen) -> None:
-        native = Gtk.FileChooserNative.new(title, self, Gtk.FileChooserAction.SELECT_FOLDER, accept, "Cancel")
-        self._folder_native = native  # kept until the dialog answers
-        native.connect("response", lambda dialog, response: self._on_folder_chosen(dialog, response, on_chosen))
-        native.show()
-
-    def _on_folder_chosen(self, native, response, on_chosen) -> None:
-        if response == Gtk.ResponseType.ACCEPT and native.get_file() is not None:
-            on_chosen(native.get_file().get_path())
-        self._folder_native = None
+    def _choose_folder(self, title: str, accept: str, on_chosen: Callable[[str], None]) -> None:
+        self.manage.dialogs.folder(title, on_chosen, accept=accept)
 
     def _restore_project(self) -> str:
         """Attaches the folders the project had the last time it was open: the ones its project settings name, or, when
@@ -1157,7 +1137,10 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
 
     def show_linked_projects(self) -> LinksDialog:
         """File > Linked Projects...: the projects linked to this one; a link brings its folder into the project."""
-        dialog = LinksDialog(self, lambda: list(self._linked), self.link_project_folder, self.unlink_project_folder)
+        dialog = self.track_dialog(
+            "linked-projects", "Linked Projects",
+            lambda: LinksDialog(self, lambda: list(self._linked), self.link_project_folder, self.unlink_project_folder,
+                                self._choose_folder))
         dialog.present()
         return dialog
 
@@ -1209,6 +1192,31 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._store_attached_folders()  # the project settings keep the folders, so that they come back
         self._remember_project()
 
+    def _adopt_main_window(self) -> None:
+        """The frame is the main window of the windows facade, and it comes up where it was the last time (its size, and whether
+        it was maximized): the facade keeps that between sessions."""
+        windows = self.manage.windows
+        windows.load()  # nothing kept (the first start) or unreadable: the default size
+        windows.adopt(MAIN_WINDOW, self)
+        kept = windows.geometry("main") or MAIN_WINDOW.default
+        self.set_default_size(kept.width, kept.height)
+        if kept.maximized:
+            self.maximize()
+
+    def track_dialog(self, name: str, title: str, make: Callable[[], Gtk.Window], modal: bool = True) -> Gtk.Window:
+        """Makes a dialog window of the frame (settings, run configurations, a search ...) as a window of the windows facade:
+        it is known while it is open, and ``manage.windows.modal()`` says that a dialog holds the input (the toasts stay away
+        then). A second window of a name that is open is made all the same, and is not tracked."""
+        made: List[Gtk.Window] = []
+
+        def open_window(_closed: Callable[[], None]) -> Gtk.Window:
+            made.append(make())
+            return made[0]
+
+        if self.manage.dialogs.custom(title, open_window, modal, name=name) is None and not made:
+            made.append(make())
+        return made[0]
+
     def _reload_project(self) -> None:
         """Rebuilds what depends on the project folders: the workspace, the tree, the run list and the index
         (built in the background; the index is empty until then)."""
@@ -1221,24 +1229,19 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self._request_index_build("building the index in the background")
 
     def open_dialog(self) -> None:
-        self._native = Gtk.FileChooserNative.new("Open", self, Gtk.FileChooserAction.OPEN, "Open", "Cancel")
-        self._native.set_current_folder(Gio.File.new_for_path(self.folder))
-        self._native.connect("response", self._on_open_response)
-        self._native.show()
-
-    def _on_open_response(self, native, response) -> None:
-        if response == Gtk.ResponseType.ACCEPT and native.get_file():
-            self.open_file(native.get_file().get_path())
+        self.manage.dialogs.file("Open", self.open_file, accept="Open", start=self.folder)
 
     def quit_frame(self) -> None:
         self.get_application().quit()
 
     def show_about(self) -> None:
         build = buildinfo.current()  # the package's stamp, or the checkout it runs from
-        about = Gtk.AboutDialog(transient_for=self, modal=True, program_name="oGMKDev",
-                                version=f"{__version__} ({build.short()})" if build.known else __version__,
-                                comments="A lightweight editor: Howl as the editing surface, with a project index "
-                                         "and debugging.\n\nBuild: " + build.summary())
+        about = self.track_dialog(
+            "about", "About oGMKDev",
+            lambda: Gtk.AboutDialog(transient_for=self, modal=True, program_name="oGMKDev",
+                                    version=f"{__version__} ({build.short()})" if build.known else __version__,
+                                    comments="A lightweight editor: Howl as the editing surface, with a project index "
+                                             "and debugging.\n\nBuild: " + build.summary()))
         about.set_system_information(f"oGMKDev {__version__}\nBuild: {build.summary()}")
         about.set_license_type(Gtk.License.GPL_2_0_ONLY)
         logo = icons.logo_for(self.get_display())  # the icon of the installed program, or the logo file of a checkout

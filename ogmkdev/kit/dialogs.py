@@ -44,6 +44,8 @@ class Text:
     default: str = ""
     # an answer the user types is checked: the text of a problem, or None when it is fine
     validate: Optional[Callable[[str], Optional[str]]] = None
+    # a line without a letter in it is an answer too, where the question says what an empty answer means; else it is none
+    empty: bool = False
 
 
 @dataclass(frozen=True)
@@ -106,13 +108,14 @@ class Dialogs:
         self.ask(Confirm(title, text, yes, no), answered)
 
     def text(self, title: str, label: str, on_ok: Callable[[str], None], default: str = "",
-             validate: Optional[Callable[[str], Optional[str]]] = None) -> None:
-        """Asks for a line of text; ``on_ok`` gets it unless the user cancelled or left it empty."""
+             validate: Optional[Callable[[str], Optional[str]]] = None, empty: bool = False) -> None:
+        """Asks for a line of text; ``on_ok`` gets it without the blanks around it, unless the user cancelled or left it empty
+        (an empty line is an answer where ``empty`` says so)."""
         def answered(value: Any) -> None:
-            if isinstance(value, str) and value.strip():
+            if isinstance(value, str) and (value.strip() or empty):
                 on_ok(value.strip())
 
-        self.ask(Text(title, label, default, validate), answered)
+        self.ask(Text(title, label, default, validate, empty), answered)
 
     def choice(self, title: str, label: str, options: Sequence[str], on_choice: Callable[[str], None],
                default: int = 0) -> None:

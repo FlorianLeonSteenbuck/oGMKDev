@@ -65,7 +65,8 @@ class TabsMixin:
 
     def edit_run_configurations(self) -> RunConfigurationDialog:
         """Run > Edit Run Configurations...: the run and debug configurations of the project are made and edited there."""
-        dialog = RunConfigurationDialog(self, self.folder, self._run_configuration_saved)
+        dialog = self.track_dialog("run-configurations", "Run Configurations",
+                                   lambda: RunConfigurationDialog(self, self.folder, self._run_configuration_saved))
         dialog.present()
         return dialog
 

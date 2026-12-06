@@ -8,7 +8,7 @@ shows them.
 
 from __future__ import annotations
 
-from typing import Callable, List, Union
+from typing import Callable, List, Optional, Union
 
 import gi
 
@@ -16,18 +16,20 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
 from ..outcome import Failure  # noqa: E402
+from .adapters import FolderChooser, OwnFolderChooser  # noqa: E402
 
 
 class LinksDialog(Gtk.Window):
     def __init__(self, parent: Gtk.Window, linked: Callable[[], List[str]],
-                 link: Callable[[str], Union[str, Failure]], unlink: Callable[[str], Union[str, Failure]]) -> None:
+                 link: Callable[[str], Union[str, Failure]], unlink: Callable[[str], Union[str, Failure]],
+                 choose_folder: Optional[FolderChooser] = None) -> None:
         super().__init__(title="Linked Projects", transient_for=parent, modal=True)
         self.set_default_size(640, 360)
         self._linked = linked
         self._link = link
         self._unlink = unlink
         self._folders: List[str] = []  # the folder of each row, in row order
-        self._native = None  # the folder chooser while it is open
+        self._choose_folder = choose_folder or OwnFolderChooser(self)  # how a folder is asked for (the frame's dialogs)
 
         self.list = Gtk.ListBox()
         self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
@@ -77,15 +79,7 @@ class LinksDialog(Gtk.Window):
             self.message.set_text("No project is linked to this one.")
 
     def _choose(self) -> None:
-        native = Gtk.FileChooserNative.new("Link a Project", self, Gtk.FileChooserAction.SELECT_FOLDER, "Link", "Cancel")
-        self._native = native  # kept until the dialog answers
-        native.connect("response", self._on_chosen)
-        native.show()
-
-    def _on_chosen(self, native, response) -> None:
-        if response == Gtk.ResponseType.ACCEPT and native.get_file() is not None:
-            self._report(self._link(native.get_file().get_path()), "linked")
-        self._native = None
+        self._choose_folder("Link a Project", "Link", lambda folder: self._report(self._link(folder), "linked"))
 
     def _unlink_selected(self) -> None:
         row = self.list.get_selected_row()

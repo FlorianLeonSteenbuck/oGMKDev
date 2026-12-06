@@ -399,7 +399,9 @@ class ToastTests(FrameTestCase):
 
     def test_the_toast_stays_away_while_a_dialog_is_open_and_comes_when_it_is_closed(self):
         frame = self.open()
-        name = frame.manage.dialogs.custom("A question", lambda closed: object(), modal=True)
+        question = Gtk.Window(title="A question")  # a window that is not shown holds no input of GTK: the gate of the application is tested
+        self.addCleanup(question.destroy)
+        name = frame.manage.dialogs.custom("A question", lambda closed: question, modal=True)
         self.assertIsNotNone(frame.manage.windows.modal(), "the dialog is a modal window of the application")
         self.assertTrue(move_mouse(frame, self.point(frame, self.use, 5, "Cart", 2), settle=0.05))
         self.assertFalse(pump_until(lambda: frame.toasts.visible, timeout=2.2), "no toast over a question")

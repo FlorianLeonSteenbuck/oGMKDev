@@ -43,7 +43,7 @@ class ManageTests(unittest.TestCase):
     def test_the_facades_work_together(self):
         # a question is a window of the windows facade, and the layout is kept by the storage facade
         got = []
-        self.manage.dialogs.questions.backend.backend.feed("an answer")
+        self.manage.dialogs.backend.feed("an answer")  # the backend of the facade is what answers
         self.manage.dialogs.text("Ask", "Say:", got.append)
         self.assertEqual(["an answer"], got)
         self.manage.widgets.register(Widget("tests", "Tests", "bottom"))

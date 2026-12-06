@@ -496,7 +496,10 @@ class AnalysisMixin:
         """The settings of one scope: global (Preferences) or project (the .editorconfig of the project). The
         category ``only_group`` ("Diagnostics", or "Diagnostics / PHP") is selected when the dialog opens; "" selects
         the first category."""
-        dialog = SettingsDialog(self, SettingsStore(self.folder), scope, only_group, self._after_settings_saved)
+        dialog = self.track_dialog(
+            "settings", "Preferences" if scope == "global" else "Project Settings",
+            lambda: SettingsDialog(self, SettingsStore(self.folder), scope, only_group, self._after_settings_saved,
+                                   self._choose_folder))
         dialog.present()
         return dialog
 

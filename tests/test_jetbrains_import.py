@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from ogmkdev import jetbrains
+from ogmkdev.kit.dialogs import Scripted
 from ogmkdev.outcome import Failure
 from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase
 
@@ -52,21 +53,12 @@ class JetBrainsImportTests(unittest.TestCase):
 @unittest.skipUnless(GTK_AVAILABLE, SKIP_REASON)
 class JetBrainsFrameTests(FrameTestCase):
     def test_the_folder_opens_as_the_project_and_its_configurations_are_listed(self):
-        class Chooser:
-            def __init__(self, path):
-                self.path = path
-
-            def get_file(self):
-                from gi.repository import Gio
-
-                return Gio.File.new_for_path(self.path)
-
-        from gi.repository import Gtk
-
         folder = os.path.join(self._directory.name, "jb")
         write(os.path.join(folder, ".run", "app.run.xml"), PYTHON)
         frame = self.frame()
-        frame._on_jetbrains_chosen(Chooser(folder), Gtk.ResponseType.ACCEPT)
+        frame.manage.dialogs.backend = Scripted(folder)  # the folder the user chooses
+        frame.import_jetbrains_project()
+        self.assertEqual([request.title for request in frame.manage.dialogs.backend.shown], ["Import JetBrains Project"])
         self.assertEqual(frame.folder, os.path.abspath(folder))
         self.assertEqual([row[0] for row in frame.run_store], ["app"])
         self.assertIn("1 run configuration(s) can run here", frame.status.get_text())

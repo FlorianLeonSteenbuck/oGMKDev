@@ -29,8 +29,11 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from ..kit import Failure  # noqa: E402
 from ..kit.widgets import SIDES, WINDOW, Layout  # noqa: E402
+from ..kit.windows import Geometry, Window  # noqa: E402
+from ..manage.windows import Windows  # noqa: E402
 
 TOOL_GROUP = "ogmkdev-tools"
+TOOL_WINDOW = Geometry(width=520, height=360)            # what a window of tools comes up with, until the user has chosen a size
 SIDE_TITLES = {"left": "Left", "bottom": "Bottom", "right": "Right", WINDOW: "Window"}
 ZONE_SIZE = {"left": 150, "right": 150, "bottom": 80}   # the thickness of the strip at the edge of the frame
 RIGHT_WIDTH = 280                                        # the width the right side opens with
@@ -88,6 +91,7 @@ class GtkShell:
         self._reading = False
         self.after_render: Optional[Callable[[Layout], None]] = None   # the frame keeps its menu in step
         self.actions: Optional[Gio.ActionGroup] = None                 # the actions of the tab menu (the frame's "win" group)
+        self.registry: Optional[Windows] = None                        # the windows facade (the frame sets it): its tool windows
 
     # ------------------------------------------------------------------------------------------ the notebooks
 
@@ -289,7 +293,8 @@ class GtkShell:
         holder = Gtk.Notebook()
         holder.set_scrollable(True)
         holder.set_group_name(TOOL_GROUP)
-        window = Gtk.Window(title="ogmkdev tools", default_width=520, default_height=360)
+        window = Gtk.Window(title="ogmkdev tools", default_width=TOOL_WINDOW.width, default_height=TOOL_WINDOW.height)
+        self._adopt(window)  # before the window answers a close of its own: the facade reads its size first
         window.add_css_class("ogmkdev-frame")
         window.set_child(holder)
         if self.actions is not None:
@@ -302,6 +307,24 @@ class GtkShell:
         window.connect("close-request", self._window_closing, holder)
         self._windows.append((window, holder))
         return window, holder
+
+    def _adopt(self, window: Gtk.Window) -> None:
+        """A window of tools is a ``tool`` window of the windows facade, named ``tools-1``, ``tools-2`` ... in the order they are open: it
+        comes up at the size the window of that name had the last time, and the size it has when it closes is kept."""
+        if self.registry is None:
+            return
+        number = 1
+        while self.registry.is_open(f"tools-{number}"):
+            number += 1
+        name = f"tools-{number}"
+        tools = Window(name, window.get_title() or "ogmkdev tools", "tool", default=TOOL_WINDOW)
+        if isinstance(self.registry.adopt(tools, window), Failure):
+            return
+        kept = self.registry.geometry(name)
+        if kept is not None:
+            window.set_default_size(kept.width, kept.height)
+            if kept.maximized:
+                window.maximize()
 
     def _holder_page_added(self, holder: Gtk.Notebook, child: Gtk.Widget, index: int, window: Gtk.Window) -> None:
         name = self._names.get(child)
