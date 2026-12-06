@@ -51,6 +51,8 @@ class RoleCssTests(unittest.TestCase):
                     self.assertIn(f".ogmkdev-roles button.role-{role} label {{ color: {colour}; }}", css)
                     self.assertIn(f"button.role-{role}:checked {{ background-color: alpha({colour}, 0.20); }}", css)
             self.assertIn(muted_colour(mode), css)
+            for choice in ("hidden", "ignored"):
+                self.assertIn(f".ogmkdev-roles button.role-{choice} label {{ color: {muted_colour(mode)}; }}", css)
 
     def test_the_frame_css_carries_them(self):
         from ogmkdev.frame.theme import frame_css, role_css
@@ -354,6 +356,66 @@ class ExplorerTests(unittest.TestCase):
         explorer.select(self.path("docs"))
         self.assertEqual("", explorer.notes.get_text(), "the notes are about the row they were made on")
 
+    # ------------------------------------------------------------ hidden, but indexed
+
+    def test_there_is_a_button_for_hidden_between_the_roles_and_ignored(self):
+        _dialog, explorer = self.explorer()
+        self.assertEqual(list(folderconfig.CHOICES), list(explorer.buttons))
+        self.assertEqual(["hidden", "ignored"], list(explorer.buttons)[-2:])
+        self.assertEqual("Hidden", explorer.buttons["hidden"].get_label())
+        self.assertIn("indexed", explorer.buttons["hidden"].get_tooltip_text())
+        self.assertIn("not indexed", explorer.buttons["ignored"].get_tooltip_text())
+
+    def test_hidden_moves_vendor_from_the_ignored_to_the_hidden_folders_and_the_row_says_so(self):
+        dialog, explorer = self.explorer()
+        explorer.select(self.path("vendor"))
+        self.assertTrue(explorer.buttons["ignored"].get_active())
+        change = explorer.choose("hidden")
+        self.assertEqual("vendor", dialog.values()["ogmkdev_hide"])
+        self.assertNotIn("vendor", dialog.values()["ogmkdev_exclude"].split(","))
+        self.assertEqual(["vendor"], dialog._rows["ogmkdev_hide"][1].rows(), "the list of the page follows")
+        self.assertNotIn("vendor", dialog._rows["ogmkdev_exclude"][1].rows())
+        self.assertTrue(explorer.buttons["hidden"].get_active())
+        self.assertIn("hidden by 'vendor', but indexed", explorer.info.get_text())
+        self.assertIn("'vendor' is now hidden instead of ignored", explorer.notes.get_text())
+        self.assertIn("not only this one", explorer.notes.get_text())
+        self.assertEqual("vendor", change.values["ogmkdev_hide"])
+        cells = self.cells(explorer, "vendor")
+        self.assertEqual(("Hidden, indexed", False, False, theme.muted_colour(self.mode)),
+                         (cells["role"], cells["shown"], cells["struck"], cells["colour"]),
+                         "dimmed like what is ignored, but not struck through: it is in the index")
+        self.assertEqual("Hidden, indexed", self.cells(explorer, "vendor/lib/Lib.php")["role"], "and so is everything below it")
+
+    def test_the_check_mark_shows_what_is_hidden(self):
+        dialog, explorer = self.explorer()
+        explorer.select(self.path("docs"))
+        explorer.choose("hidden")
+        self.assertEqual("docs", dialog.values()["ogmkdev_hide"])
+        explorer.toggle_shown(self.path("docs"))
+        self.assertEqual("", dialog.values()["ogmkdev_hide"])
+        cells = self.cells(explorer, "docs")
+        self.assertEqual(("", True), (cells["role"], cells["shown"]))
+        explorer.toggle_shown(self.path("docs"))  # a shown row is ignored, as before
+        self.assertIn("docs", dialog.values()["ogmkdev_exclude"].split(","))
+        self.assertEqual("", dialog.values()["ogmkdev_hide"])
+
+    def test_hiding_a_folder_that_has_a_role_keeps_the_role_for_when_it_is_shown_again(self):
+        dialog, explorer = self.explorer()
+        explorer.select(self.path("web"))
+        explorer.choose("assets")
+        explorer.choose("hidden")
+        self.assertEqual("web=assets", dialog.values()["ogmkdev_folder_rules"], "the rule stays while it is hidden")
+        self.assertEqual("Hidden, indexed", self.cells(explorer, "web")["role"])
+        explorer.toggle_shown(self.path("web"))
+        self.assertEqual("Assets", self.cells(explorer, "web")["role"], "shown again, as it was")
+
+    def test_a_file_can_be_hidden(self):
+        dialog, explorer = self.explorer()
+        explorer.select(self.path("README.md"))
+        explorer.choose("hidden")
+        self.assertEqual("README.md", dialog.values()["ogmkdev_hide"])
+        self.assertEqual("Hidden, indexed", self.cells(explorer, "README.md")["role"])
+
     def test_a_file_can_be_ignored_but_has_no_role(self):
         dialog, explorer = self.explorer()
         explorer.select(self.path("README.md"))
@@ -534,6 +596,24 @@ class FrameExplorerTests(FrameTestCase):
         explorer.choose("build")
         dialog2.save()
         self.assertEqual([1], rebuilt, "but they are for a role")
+
+    def test_a_saved_hidden_folder_leaves_the_tree_but_stays_in_the_index(self):
+        write(self.folder, "src/app/Cart.php", "<?php\nnamespace App;\nclass Cart extends \\Lib\\Base {}\n")
+        write(self.folder, "vendor/lib/Base.php", "<?php\nnamespace Lib;\nabstract class Base {}\n")
+        frame = self.frame()
+        self.assertIsNotNone(self.tree_row(frame, "docs"))
+        dialog, explorer = self.open_settings(frame)
+        explorer.select(os.path.join(frame.folder, "vendor"))
+        explorer.choose("hidden")
+        explorer.select(os.path.join(frame.folder, "docs"))
+        explorer.choose("hidden")
+        dialog.save()
+        self.assertIsNone(self.tree_row(frame, "docs"), "a hidden folder is not in the tree")
+        self.assertIsNone(self.tree_row(frame, "vendor"))
+        self.assertTrue(frame.workspace.is_hidden(os.path.join(frame.folder, "docs")))
+        self.assertFalse(frame.workspace.is_unindexed(os.path.join(frame.folder, "vendor")))
+        self.wait_for_index(frame, "Lib\\Base")  # vendor was ignored by its name before: now it is read
+        self.assertTrue(frame.index.is_hidden(os.path.join(frame.folder, "vendor/lib/Base.php")))
 
     def test_an_open_file_that_is_ignored_hangs_loose_in_the_tree(self):
         frame = self.frame([os.path.join(self.folder, "docs/guide.md")])

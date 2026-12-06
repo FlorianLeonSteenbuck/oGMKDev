@@ -379,10 +379,11 @@ def _relative(path: str, roots: Sequence[str]) -> str:
 
 
 def export(index: ProjectIndex, out_dir: str, title: str = "Documentation") -> Export:
-    """Writes the pages of the index's declarations into out_dir."""
+    """Writes the pages of the index's declarations into out_dir. A file that is hidden (indexed, but not the project's own: a
+    ``vendor`` folder) gets no page."""
     by_file: Dict[str, List[Symbol]] = {}
     for symbol in index.symbols:
-        if symbol.kind in DECLARATION_KINDS:
+        if symbol.kind in DECLARATION_KINDS and not index.is_hidden(symbol.file):
             by_file.setdefault(symbol.file, []).append(symbol)
 
     os.makedirs(out_dir, exist_ok=True)

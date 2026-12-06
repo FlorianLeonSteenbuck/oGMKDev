@@ -232,6 +232,10 @@ SCHEMA: Tuple[Setting, ...] = (
             "File Tree / Folders", "folders", "", scopes=("project",)),
     Setting("ogmkdev_exclude", "Ignored folders and files (not in the tree, not indexed, not searched; a name may use * "
             "and ?)", "File Tree / Ignored", "list", ".git,node_modules,__pycache__,vendor,.idea,*.iml"),
+    Setting("ogmkdev_hide", "Hidden folders and files (not in the tree, not searched, not inspected, but indexed: what they declare "
+            "still resolves and completes; a name may use * and ?)", "File Tree / Hidden", "list", ""),
+    Setting("ogmkdev_inspect_hidden", "Inspect Project also inspects the hidden folders (Tools > Index > Inspect Project and Hidden "
+            "Folders does so once)", "File Tree / Hidden", "choice", "off", ("on", "off")),
     Setting("ogmkdev_git_colors", "Git status colours in the tree and the Git panel", "File Tree / Git", "choice", "on",
             ("on", "off")),
     Setting("ogmkdev_diagnostics", "Error hinting", "Diagnostics / Problems", "choice", "on", ("on", "off")),
@@ -278,7 +282,7 @@ _STYLE_MEMBERS = ("color_text", "color_background", "bold", "italic", "underline
 PANELS: Tuple[Panel, ...] = (
     Panel("ogmkdev_file_tree", "The folders of the project: choose a folder, then what it is", "File Tree", "explorer",
           members=("ogmkdev_source_roots", "ogmkdev_test_roots", "ogmkdev_build_roots", "ogmkdev_artifact_roots",
-                   "ogmkdev_asset_roots", "ogmkdev_folder_rules", "ogmkdev_exclude", ATTACHED_KEY),
+                   "ogmkdev_asset_roots", "ogmkdev_folder_rules", "ogmkdev_exclude", "ogmkdev_hide", ATTACHED_KEY),
           scopes=("project",)),
     *(Panel(todo_style_prefix(keyword) + "preview", "How it looks", f"Colors / TODO / {keyword or 'Other keywords'}",
             "textstyle", members=tuple(todo_style_prefix(keyword) + name for name in _STYLE_MEMBERS),

@@ -205,16 +205,24 @@ class AnalysisMixin:
             self.editors.syntax(result["path"], result["mode"], result["spans"])
         return False  # GLib: run once
 
-    def inspect_folder(self) -> None:
-        """Inspections of the whole folder: unused and unresolved imports, missing methods, supertypes."""
+    def inspect_folder(self, include_hidden: Optional[bool] = None) -> None:
+        """Inspections of the whole project: unused and unresolved imports, missing methods, supertypes. The hidden folders (indexed,
+        not shown) are inspected when ``include_hidden`` says so; without an answer the setting ``ogmkdev_inspect_hidden`` does. A
+        row of the Problems list opens its file: a file of a hidden folder hangs loose in the tree while it is open."""
         self._ensure_index()
-        found = self.index.inspect()
+        if include_hidden is None:
+            include_hidden = SettingsStore(self.folder).value("ogmkdev_inspect_hidden", os.path.join(self.folder, "_")) == "on"
+        found = self.index.inspect(include_hidden=include_hidden)
         rows = [(item.severity, f"{item.message}  [{item.code}]",
                  f"{os.path.relpath(item.file, self.folder)}:{item.line}:{item.column}", (item.file, item.line))
                 for item in found]
         self._set_problems(rows)
         self.show_tool("problems")
-        self.set_status(f"{len(rows)} inspection(s) in the folder")
+        self.set_status(f"{len(rows)} inspection(s) in the folder" + (", the hidden folders included" if include_hidden else ""))
+
+    def inspect_with_hidden(self) -> None:
+        """Tools > Index > Inspect Project and Hidden Folders: the inspections of the project, the hidden folders too, once."""
+        self.inspect_folder(include_hidden=True)
 
     def _on_problem_activated(self, _view, path, _column) -> None:
         row = self.problems_store[self.problems_store.get_iter(path)]
@@ -234,8 +242,10 @@ class AnalysisMixin:
         if getattr(self, "_index_builder", None) is None:
             self._index_builder = indexbuild.IndexBuilder(self._deliver_index, self.task_progress)
         self.set_status(reason)
-        self._index_builder.request(self.workspace.folders, _cache_path(self.folder), self.workspace.is_hidden,
-                                    self._settings_for)  # the inspections use the settings of the editor
+        # what is ignored is not indexed; what is hidden is indexed, but not shown, not searched, not inspected and not watched.
+        # The inspections use the settings of the editor.
+        self._index_builder.request(self.workspace.folders, _cache_path(self.folder), self.workspace.is_unindexed,
+                                    self._settings_for, self.workspace.is_hidden)
 
     def stop_indexing(self) -> None:
         """Tools > Stop Indexing: ends the index build that runs. The index stays as it was."""

@@ -176,7 +176,7 @@ def role_colour(mode, role):
     return ROLE_COLOURS.get(mode, ROLE_COLOURS["light"]).get(role)
 
 
-# What is not shown (an ignored folder, a dot-folder) is dimmed to this: not one of the roles.
+# What is not shown (an ignored or hidden folder, a dot-folder) is dimmed to this: not one of the roles.
 MUTED_COLOURS = {"light": "#8c959f", "dark": "#6e7681"}
 
 
@@ -190,7 +190,7 @@ def role_css(mode: str) -> list:
     the text has the colour the role has in the tree, and the button that is down a tint of it. Automatic and No role keep the colours of
     the chrome."""
     colours = dict(ROLE_COLOURS.get(mode, ROLE_COLOURS["light"]))
-    colours["ignored"] = muted_colour(mode)
+    colours["hidden"] = colours["ignored"] = muted_colour(mode)  # neither is shown: both are dimmed, and their buttons say which
     rules = []
     for name, colour in colours.items():
         button = f".ogmkdev-roles button.role-{name}"

@@ -32,15 +32,18 @@ class IndexBuilder(Service):
     label = "Index"
 
     def request(self, roots: Sequence[str], cache_path: Optional[str] = None,
-                excluded: Optional[Callable[[str], bool]] = None, settings_for: Optional[Callable] = None) -> None:
+                excluded: Optional[Callable[[str], bool]] = None, settings_for: Optional[Callable] = None,
+                hidden: Optional[Callable[[str], bool]] = None) -> None:
         """Starts a build, or keeps the request for after the running build. ``settings_for`` gives the settings a file is
-        inspected with; the default is the EditorConfig files of the file alone."""
-        super().request(list(roots), cache_path, excluded, settings_for)
+        inspected with; the default is the EditorConfig files of the file alone. ``excluded`` drops paths from the index; ``hidden`` says
+        which paths are not shown (those of ``excluded`` too): what it names and ``excluded`` does not is indexed, but not searched
+        and not inspected, and its folders are not watched, so a change in them is read with the next build."""
+        super().request(list(roots), cache_path, excluded, settings_for, hidden)
 
-    def run(self, cancel: threading.Event, roots: List[str], cache_path: Optional[str], excluded, settings_for):
+    def run(self, cancel: threading.Event, roots: List[str], cache_path: Optional[str], excluded, settings_for, hidden=None):
         index = ProjectIndex(roots, cache_path=cache_path, excluded=excluded, progress=self.progress,
-                             settings_for=settings_for, is_cancelled=cancel.is_set)
-        folders = watched_directories(index.roots, excluded)
+                             settings_for=settings_for, is_cancelled=cancel.is_set, hidden=hidden)
+        folders = watched_directories(index.roots, hidden or excluded)
         if cancel.is_set():
             raise Cancelled("the index build was cancelled")
         if cache_path:

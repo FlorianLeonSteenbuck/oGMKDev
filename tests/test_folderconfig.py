@@ -1,6 +1,6 @@
-"""The folder configuration of a project: what a choice for a folder (a role, no role, ignored, automatic) changes in the settings,
-and how the workspace reads the settings back. A rule of a folder applies to everything below it; the first rule that matches wins;
-what is ignored is not shown. No GTK is needed."""
+"""The folder configuration of a project: what a choice for a folder (a role, no role, hidden, ignored, automatic) changes in the
+settings, and how the workspace reads the settings back. A rule of a folder applies to everything below it; the first rule that
+matches wins; what is ignored or hidden is not shown, and only what is hidden is still indexed. No GTK is needed."""
 
 import os
 import tempfile
@@ -303,6 +303,174 @@ class RoundTripTests(ProjectCase):
         workspace = Workspace.from_properties([self.root], store.effective_for(self.path("_")))
         self.assertEqual("build", workspace.role(self.path("Resources")))
         self.assertEqual("build", workspace.role(self.path("Resources/Img")))
+
+
+class HiddenStateTests(ProjectCase):
+    """A folder or file that is hidden is not shown and not searched, but it is indexed: ``vendor`` and ``include`` stay known."""
+
+    def hidden(self, hide="vendor", exclude=".git", **props):
+        return self.workspace(ogmkdev_exclude=exclude, ogmkdev_hide=hide, **props)
+
+    def test_a_hidden_path_is_not_shown_but_it_is_indexed(self):
+        workspace = self.hidden()
+        for relative in ("vendor", "vendor/lib", "vendor/lib/Lib.php"):
+            path = self.path(relative)
+            self.assertTrue(workspace.is_hidden(path), relative)
+            self.assertTrue(workspace.is_concealed(path), relative)
+            self.assertFalse(workspace.is_unindexed(path), relative)
+            self.assertFalse(workspace.is_excluded(path), relative)
+        self.assertEqual(("vendor",), workspace.hidden_by(self.path("vendor/lib")))
+        self.assertEqual((), workspace.excluded_by(self.path("vendor/lib")))
+        self.assertEqual("hidden", workspace.kind(self.path("vendor/lib/Lib.php")))
+        for relative in ("web", "web/css/site.css", "src"):
+            self.assertFalse(workspace.is_hidden(self.path(relative)), relative)
+
+    def test_nothing_is_hidden_unless_the_setting_says_so(self):
+        workspace = self.workspace()
+        self.assertEqual((), workspace.hides)
+        self.assertEqual((), workspace.hidden_by(self.path("vendor")))
+        self.assertTrue(workspace.is_unindexed(self.path("vendor")), "vendor is ignored by default, as before")
+
+    def test_a_pattern_a_path_and_a_file_can_be_hidden(self):
+        workspace = self.hidden(hide="*.lock,web/css,include")
+        self.assertTrue(workspace.is_concealed(self.path("composer.lock")))
+        self.assertTrue(workspace.is_concealed(self.path("web/css/site.css")))
+        self.assertFalse(workspace.is_concealed(self.path("web")))
+        self.assertEqual(("web/css",), workspace.hidden_by(self.path("web/css/site.css")))
+
+    def test_ignored_beats_hidden_and_a_dot_name_is_never_indexed(self):
+        workspace = self.hidden(hide="vendor,.hidden", exclude=".git,vendor")
+        self.assertTrue(workspace.is_unindexed(self.path("vendor")))
+        self.assertFalse(workspace.is_concealed(self.path("vendor")), "ignored: not indexed, so not hidden-and-indexed")
+        self.assertTrue(workspace.is_unindexed(self.path(".hidden")))
+        self.assertFalse(workspace.is_concealed(self.path(".hidden/x")))
+        self.assertEqual(("vendor",), workspace.hidden_by(self.path("vendor")), "the list says what the list says")
+
+    def test_the_project_folder_itself_is_never_hidden(self):
+        self.assertFalse(self.hidden(hide="*").is_hidden(self.root))
+
+    def test_the_lists_of_the_files_leave_out_what_is_hidden(self):
+        from ogmkdev.workspace import workspace_files
+        found = {os.path.relpath(path, self.root) for path in workspace_files(self.hidden())}
+        self.assertIn("src/app/App.php", found)
+        self.assertNotIn("vendor/lib/Lib.php", found)
+
+    def test_a_hidden_folder_has_no_role_and_says_why(self):
+        workspace = self.hidden(ogmkdev_folder_rules="vendor=assets")
+        self.assertEqual((None, "hidden by 'vendor', but indexed"), workspace.decide(self.path("vendor")))
+        self.assertEqual("vendor: not shown, hidden by 'vendor', but indexed", config.describe(workspace, self.path("vendor")))
+
+    def test_what_decides_is_ignored_before_hidden(self):
+        workspace = self.hidden(hide="vendor", exclude=".git,vendor")
+        self.assertIn("ignored by 'vendor'", workspace.decide(self.path("vendor"))[1])
+
+
+class HiddenChoiceTests(ProjectCase):
+    def apply(self, relative, choice, **props):
+        props = {"ogmkdev_hide": "", **props}
+        return config.apply_choice(self.workspace(**props), {**DEFAULT_PROPS, **props}, self.path(relative), choice)
+
+    def settle(self, relative, choice, **props):
+        change = self.apply(relative, choice, **props)
+        return self.workspace(**{"ogmkdev_hide": "", **props, **change.values}), change
+
+    def test_hidden_adds_the_path_to_the_hidden_folders_and_changes_nothing_else(self):
+        change = self.apply("web/css", "hidden")
+        self.assertEqual({"ogmkdev_hide": "web/css"}, change.values)
+        workspace, _ = self.settle("web/css", "hidden")
+        self.assertTrue(workspace.is_concealed(self.path("web/css")))
+        self.assertTrue(workspace.is_concealed(self.path("web/css/site.css")), "everything below is hidden too")
+        self.assertFalse(workspace.is_hidden(self.path("web")))
+        self.assertEqual("hidden", config.choice_of(workspace, self.path("web/css")))
+
+    def test_vendor_moves_from_the_ignored_to_the_hidden_folders_and_the_note_says_all_vendor_folders_move(self):
+        workspace, change = self.settle("vendor", "hidden")
+        self.assertEqual(",".join(entry for entry in DEFAULT_EXCLUDES if entry != "vendor"), change.values["ogmkdev_exclude"])
+        self.assertEqual("vendor", change.values["ogmkdev_hide"])
+        self.assertFalse(workspace.is_unindexed(self.path("vendor/lib/Lib.php")), "indexed now")
+        self.assertTrue(workspace.is_hidden(self.path("vendor/lib/Lib.php")), "and still not shown")
+        self.assertEqual(1, len(change.notes))
+        self.assertIn("'vendor' is now hidden instead of ignored", change.notes[0])
+        self.assertIn("not only this one", change.notes[0])
+
+    def test_a_path_that_was_ignored_by_its_path_moves_without_a_note(self):
+        props = {"ogmkdev_exclude": ",".join(DEFAULT_EXCLUDES) + ",web/css"}
+        workspace, change = self.settle("web/css", "hidden", **props)
+        self.assertEqual((), change.notes)
+        self.assertEqual("web/css", change.values["ogmkdev_hide"])
+        self.assertNotIn("web/css", change.values["ogmkdev_exclude"].split(","))
+        self.assertTrue(workspace.is_concealed(self.path("web/css")))
+
+    def test_a_pattern_that_ignored_a_file_is_dropped_with_a_note_when_the_file_is_hidden(self):
+        props = {"ogmkdev_exclude": "*.lock,vendor"}
+        workspace, change = self.settle("composer.lock", "hidden", **props)
+        self.assertEqual("vendor", change.values["ogmkdev_exclude"])
+        self.assertEqual("composer.lock", change.values["ogmkdev_hide"])
+        self.assertIn("'*.lock' is no longer ignored", change.notes[0])
+        self.assertTrue(workspace.is_concealed(self.path("composer.lock")))
+
+    def test_ignored_takes_a_folder_out_of_the_hidden_folders(self):
+        props = {"ogmkdev_hide": "web/css"}
+        workspace, change = self.settle("web/css", "ignored", **props)
+        self.assertEqual("", change.values["ogmkdev_hide"])
+        self.assertEqual(",".join(DEFAULT_EXCLUDES) + ",web/css", change.values["ogmkdev_exclude"])
+        self.assertTrue(workspace.is_unindexed(self.path("web/css")))
+        self.assertEqual("ignored", config.choice_of(workspace, self.path("web/css")))
+
+    def test_a_role_or_automatic_shows_a_hidden_folder_again(self):
+        props = {"ogmkdev_hide": "web"}
+        for choice in ("auto", "assets", "none"):
+            with self.subTest(choice=choice):
+                workspace, change = self.settle("web", choice, **props)
+                self.assertEqual("", change.values["ogmkdev_hide"])
+                self.assertFalse(workspace.is_hidden(self.path("web")))
+                self.assertIn("'web' is no longer hidden", change.notes[0])
+        workspace, _ = self.settle("web", "assets", **props)
+        self.assertEqual("assets", workspace.role(self.path("web")))
+
+    def test_hiding_keeps_the_rule_of_the_folder(self):
+        change = self.apply("web", "hidden", ogmkdev_folder_rules="web=assets")
+        self.assertEqual({"ogmkdev_hide": "web"}, change.values)
+        again = self.apply("web", "auto", ogmkdev_hide="web", ogmkdev_folder_rules="web=assets")
+        self.assertEqual({"ogmkdev_hide": ""}, {key: value for key, value in again.values.items() if key == "ogmkdev_hide"})
+        self.assertEqual({"ogmkdev_hide": "", "ogmkdev_folder_rules": ""}, again.values, "automatic drops the rule as it did")
+
+    def test_the_check_mark_shows_what_is_hidden_and_ignores_what_is_shown(self):
+        workspace = self.workspace(ogmkdev_hide="web")
+        shown = config.apply_visibility(workspace, {**DEFAULT_PROPS, "ogmkdev_hide": "web"}, self.path("web"), True)
+        self.assertEqual({"ogmkdev_hide": ""}, shown.values)
+        ignored = config.apply_visibility(self.workspace(), DEFAULT_PROPS, self.path("web"), False)
+        self.assertEqual({"ogmkdev_exclude": ",".join(DEFAULT_EXCLUDES) + ",web"}, ignored.values)
+
+    def test_a_file_can_be_hidden_and_takes_no_role(self):
+        workspace, change = self.settle("README.md", "hidden")
+        self.assertEqual({"ogmkdev_hide": "README.md"}, change.values)
+        self.assertTrue(workspace.is_concealed(self.path("README.md")))
+        refused = self.apply("README.md", "source")
+        self.assertEqual({}, refused.values)
+        self.assertIn("hidden", refused.notes[0])
+
+    def test_the_choice_that_changes_nothing_changes_no_setting(self):
+        self.assertEqual({}, self.apply("web", "hidden", ogmkdev_hide="web").values)
+        self.assertEqual({}, self.apply("web/css", "hidden", ogmkdev_hide="web").values, "a folder above hides it already")
+        self.assertEqual({}, self.apply("docs", "auto").values)
+
+    def test_a_dot_folder_and_the_project_folder_have_nothing_to_hide(self):
+        self.assertEqual(config.Change({}, (config.DOT_NOTE,)), self.apply(".hidden", "hidden"))
+        self.assertEqual(config.Change({}, ()), self.apply(".", "hidden"))
+
+    def test_the_case_of_a_hidden_folder_survives_the_editorconfig(self):
+        from ogmkdev.settings import SettingsStore
+        os.makedirs(self.path("Include/Sub"))
+        store = SettingsStore(self.root, global_path=os.path.join(self.root, "global", ".editorconfig"))
+        change = config.apply_choice(self.workspace(ogmkdev_hide=""), {**DEFAULT_PROPS, "ogmkdev_hide": ""},
+                                     self.path("Include"), "hidden")
+        store.apply("project", change.values)
+        with open(os.path.join(self.root, ".editorconfig"), encoding="utf-8") as handle:
+            self.assertIn("ogmkdev_hide = Include", handle.read())
+        workspace = Workspace.from_properties([self.root], store.effective_for(self.path("_")))
+        self.assertTrue(workspace.is_concealed(self.path("Include/Sub")))
+        self.assertEqual("hidden", config.choice_of(workspace, self.path("Include")))
 
 
 class DecisionTests(ProjectCase):

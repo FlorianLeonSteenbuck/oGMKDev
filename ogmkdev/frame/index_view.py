@@ -50,8 +50,12 @@ class IndexView(Gtk.Box):
         for number, row in enumerate(self.shown, 1):
             name = Gtk.Label(xalign=0)
             text = GLib.markup_escape_text(row.label)
-            name.set_markup(f"<b>{text}</b>" if row.root else text)
-            name.set_tooltip_text(row.folder)
+            if row.hidden:  # indexed, but not in the tree: what it declares is known, it is not searched
+                name.set_markup(f"<i>{text}</i>  <small>hidden</small>")
+                name.set_tooltip_text(f"{row.folder}: hidden, indexed")
+            else:
+                name.set_markup(f"<b>{text}</b>" if row.root else text)
+                name.set_tooltip_text(row.folder)
             self.grid.attach(name, 0, number, 1, 1)
             for column, (key, _title) in enumerate(COUNTS, 1):
                 self.grid.attach(self._bar(getattr(row, key), largest[key]), column, number, 1, 1)

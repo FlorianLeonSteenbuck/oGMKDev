@@ -1,5 +1,6 @@
 """The index as numbers per folder: the files, symbols and references of each project folder (a root), and of each folder
-directly below a root that has indexed files. The Index tab of the frame draws these numbers; this module has no GTK."""
+directly below a root that has indexed files. A folder that is hidden (indexed, but not shown in the tree) says so. The Index tab of
+the frame draws these numbers; this module has no GTK."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ class FolderCount:
     files: int
     symbols: int
     references: int
+    hidden: bool = False  # indexed, but not shown in the tree and not searched
 
 
 def folder_counts(index, roots: Sequence[str]) -> List[FolderCount]:
@@ -39,5 +41,6 @@ def folder_counts(index, roots: Sequence[str]) -> List[FolderCount]:
         rows.append(FolderCount(root, name, True, *total))
         for folder in sorted(below):
             files, symbols, references = below[folder]
-            rows.append(FolderCount(os.path.join(root, folder), f"{name}/{folder}", False, files, symbols, references))
+            path = os.path.join(root, folder)
+            rows.append(FolderCount(path, f"{name}/{folder}", False, files, symbols, references, index.is_hidden(path)))
     return rows

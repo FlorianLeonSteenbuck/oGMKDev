@@ -329,7 +329,8 @@ project folder in each of the paths and arguments.
 - **Search in files** (Ctrl+Shift+F): text or regular expression over the project, results in the
   Search panel.
 - **Inspections** (Tools > Index > Inspect Project): diagnostics of every indexed file plus unresolved
-  supertypes; results in the Problems panel.
+  supertypes; results in the Problems panel. The hidden folders (see *Hidden folders* below) are left out, unless the setting
+  `ogmkdev_inspect_hidden` is `on` or the command Tools > Index > Inspect Project and Hidden Folders is used (once).
 
 ## Projects, run configurations and imports
 
@@ -369,7 +370,8 @@ project folder in each of the paths and arguments.
   configurations (`.run` and `.idea/runConfigurations`) are used where they are, nothing is copied. The configurations
   that can run here are reported; the others are listed. Module files, code styles and the workspace are not read.
 - **Index overview** (Tools > Index > Show Index Overview, the Index tab): files, symbols and references per project folder and
-  per folder directly below it, as bars scaled to the largest folder.
+  per folder directly below it, as bars scaled to the largest folder. A hidden folder (indexed, not shown in the tree) is set in
+  italics and says *hidden*.
 - **Resources** (Tools > Show Resources, the Resources tab): the memory and the threads of the IDE and of the program
   the Run tab started, and the size of the index. The tab refreshes every two seconds while it is shown.
 - **Services** (Tools > Show Services, the Services tab): everything that works on its own, in one table: the index build,
@@ -388,7 +390,8 @@ project folder in each of the paths and arguments.
   ![The Services tab: the index build three steps of ten along, the watcher, the process of a run configuration, a runner that finished and one that runs](samples/shop/screenshots/services.png)
 
   ![The same in the dark mode](samples/shop/screenshots/services-dark.png)
-- The inspection of a project is Tools > Index > Inspect Project; it covers every folder of the project.
+- The inspection of a project is Tools > Index > Inspect Project; it covers every folder of the project that is shown. The hidden
+  folders are inspected with Tools > Index > Inspect Project and Hidden Folders, or by `ogmkdev_inspect_hidden = on`.
 - **Background services** (Run tab): a configuration started from the Run tab runs in a process group of its own.
   Run > Stop Process ends the whole group, also a service whose shell has ended (a command with `&`, such as
   `php -S localhost:8000 &`). Closing the frame ends the service too.
@@ -463,8 +466,9 @@ register_ui("stars", stars, wide=False)      # wide: below the label, as wide as
 **The folders of the project** are managed in Settings > Project Settings..., which opens on File Tree. At the top of that page is
 the explorer of the project's folders (`ogmkdev/frame/explorer.py`), so there is no folder manager of its own: the project folder
 and the folders attached to it as a tree, a folder's name in the colour of its role (the colours of the Files tool), the role in
-words next to it, and a check mark for whether it is shown. What is not shown is dimmed and struck through: the ignored folders
-(`vendor`, `node_modules`, `*.iml` ...) and the folders and files whose name starts with a dot (only `.editorconfig` is shown).
+words next to it, and a check mark for whether it is shown. What is not shown is dimmed: the ignored folders (`node_modules`,
+`*.iml` ...) and the folders and files whose name starts with a dot (only `.editorconfig` is shown) are struck through as well, the
+hidden folders (`vendor`, `include` ...) are not, because they are still known to the index.
 Select a folder, then the buttons under the tree say what it is:
 
 | Button | What it writes |
@@ -472,15 +476,28 @@ Select a folder, then the buttons under the tree say what it is:
 | Automatic | no rule of its own: the rule of a folder above, or the names in the settings (a folder called `tests`), decide |
 | No role | the rule `NAME=none`: no role, whatever its name and whatever the folders above say |
 | Source, Test, Build, Artifacts, Assets | the rule `NAME=ROLE`; the folder and everything below it have that role |
-| Ignored | adds the path to the ignored folders: not in the tree, not indexed, not searched |
+| Hidden | adds the path to the hidden folders (`ogmkdev_hide`): not in the tree, not searched, not inspected, but **indexed** |
+| Ignored | adds the path to the ignored folders (`ogmkdev_exclude`): not in the tree, not indexed, not searched |
+
+**Hidden folders** (Settings > File Tree > Hidden: the list `ogmkdev_hide` and the switch `ogmkdev_inspect_hidden`) are for the code
+a project uses but does not work in, such as `vendor` or `include`. What a hidden folder declares is in the index, so a class that a shown file extends resolves, completes and has its hover, and a Ctrl+click, a middle
+click or the context menu of the word (Go to Definition, Open Definition Beside, Find Usages) goes into the hidden file, which then
+hangs loose below Loose files while it is open; the usages of a name are found in the hidden files as well, and the hover underline
+is the same. What a hidden folder is not: it is not in the Files tree and not in Quick Open or the TODO list, not searched by
+Search in Files, not inspected by Inspect Project (unless `ogmkdev_inspect_hidden` is `on` or the command Inspect Project and Hidden
+Folders is used), not documented by the HTML export, and its directories are not watched (a change there is read by the next index
+build: Refresh Index, or any change in a shown folder). *Ignored beats hidden*: a path that is both is ignored; a dot folder is
+never indexed whatever the lists say. A hidden folder has no role while it is hidden (like an ignored one), but a rule that names it
+stays in the settings and counts again once the folder is shown. A file can be hidden as well as a folder. The Index overview marks
+a hidden folder.
 
 The line under the buttons says what decides the folder ("web/css: assets, shown; rule 'web=assets', which applies to everything
-below web"). The check mark of a row shows or ignores it and keeps the role it has. Showing a folder that an entry like `vendor` hides
-shows every folder with that name, and a note says so. Everything is written to the settings the dialog holds, so the lists
-below the explorer (the folder lists, the rules, the ignored folders) change with it, and the explorer follows when a row of them is
+below web"). The check mark of a row shows a folder or ignores it and keeps the role it has (a hidden folder is shown by it). Showing
+a folder that an entry like `vendor` hides shows every folder with that name, and a note says so. Everything is written to the settings the dialog holds, so the lists
+below the explorer (the folder lists, the rules, the hidden and the ignored folders) change with it, and the explorer follows when a row of them is
 added, edited, moved or removed; nothing reaches the `.editorconfig` before Save. After Save the Files tool, the run list and the index are built again from
 the new settings, and an open file that is no longer shown hangs loose below Loose files. `ogmkdev/folderconfig.py` turns a click
-into the new texts of the settings (it knows no GTK), and `Workspace.decide` and `Workspace.excluded_by` say what decided.
+into the new texts of the settings (it knows no GTK), and `Workspace.decide`, `Workspace.excluded_by` and `Workspace.hidden_by` say what decided.
 
 **Folder rules** (Settings > File Tree > Rules, `ogmkdev_folder_rules`): in the dialog a rule is a row, a name and a role to choose,
 with buttons that move it up and down; in the file they are `NAME=ROLE` pairs separated by `;`, for example
@@ -559,7 +576,8 @@ its name and by the page it is on (*template* lists the templates of every langu
   One implementation jumps; several are listed.
 - **Inspections** (Tools > Index > Inspect Project) report, besides diagnostics: unused imports (warning),
   imports that the project does not define (hint), and concrete classes that do not implement a method of
-  an interface or abstract class they inherit (error).
+  an interface or abstract class they inherit (error). The files of hidden folders are not inspected, but what they declare is
+  known, so a shown class that extends a class of `vendor` has no unresolved supertype.
 - **Organise Imports** (Edit > Organize Imports, Ctrl+Alt+O): sorts the top-level PHP `use` statements,
   drops unused ones and keeps `use function` and `use const`. Group imports (`use A\{B, C};`) are left
   alone.
@@ -621,9 +639,9 @@ its name and by the page it is on (*template* lists the templates of every langu
 ## Workspace and keyboard
 
 - **Workspace** (JetBrains-style): source folders (`ogmkdev_source_roots`), test folders
-  (`ogmkdev_test_roots`, shown in a different color) and ignored folders (`ogmkdev_exclude`, hidden from
-  the tree and not indexed or searched). File > Add Folder to Workspace adds further project folders;
-  each one is a top-level node in the Files tree.
+  (`ogmkdev_test_roots`, shown in a different color), hidden folders (`ogmkdev_hide`, not in the tree, not searched and not
+  inspected, but indexed) and ignored folders (`ogmkdev_exclude`, not in the tree and not indexed or searched). File > Add Folder
+  to Workspace adds further project folders; each one is a top-level node in the Files tree.
 - **New files and folders**: File > New File... and, in the Files tree, the right-click menu of a folder or a file (New File...,
   New Folder..., Copy Path). The name is asked for in a small window and may name folders below the folder it goes into
   (`src/Cart.php`: the folders are made). The file is made from the file template of its extension, or is empty, and is opened;

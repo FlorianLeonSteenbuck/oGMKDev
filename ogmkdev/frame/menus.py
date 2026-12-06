@@ -94,6 +94,7 @@ MENUS = (
         )),
         Group("Index", (
             ("Inspect Project", "inspect-folder", "", "inspect_folder"),
+            ("Inspect Project and Hidden Folders", "inspect-hidden", "", "inspect_with_hidden"),
             ("Refresh Index", "refresh-index", "", "refresh_index"),
             ("Show Index Overview", "show-index-view", "", "show_index_view"),
             ("Stop Indexing", "stop-indexing", "", "stop_indexing"),

@@ -582,13 +582,19 @@ def _extract_markup(source: str, path: str) -> List[Symbol]:
 # ----------------------------------------------------------------------- index
 
 class ProjectIndex:
-    """Index of one or more project folders; ``excluded`` drops paths the workspace ignores."""
+    """Index of one or more project folders; ``excluded`` drops paths the workspace ignores.
+
+    ``hidden`` says which paths the person does not see (the paths of ``excluded`` too): the ones of it that ``excluded`` does not drop
+    are indexed all the same, so their declarations resolve, complete and are found, but they are not searched for text and not
+    inspected, because they are not the project's own files (a folder such as ``vendor``). Without it every indexed path is shown.
+    """
 
     def __init__(self, roots, cache_path: Optional[str] = None, excluded=None,
                  progress: Optional[Progress] = None, settings_for=None,
-                 is_cancelled: Optional[Callable[[], bool]] = None) -> None:
+                 is_cancelled: Optional[Callable[[], bool]] = None, hidden=None) -> None:
         self.roots: List[str] = [os.path.abspath(r) for r in ([roots] if isinstance(roots, str) else roots)]
         self.excluded = excluded
+        self.hidden = hidden
         # the settings a file is inspected with (an EditorSettings); the frame passes the settings of its editor
         self.settings_for = settings_for if settings_for is not None else editorconfig.settings_for
         self.cache_path = cache_path
@@ -604,13 +610,21 @@ class ProjectIndex:
 
     # --- invalidation
 
-    def _walk(self):
+    def is_hidden(self, path: str) -> bool:
+        """Whether the person does not see ``path``: a hidden file is in the index, but not in the searches and the inspections."""
+        return self.hidden is not None and bool(self.hidden(path))
+
+    def _walk(self, shown_only: bool = False):
+        """The files of the roots below the folders that are not dropped; with ``shown_only`` the hidden folders and files are left out."""
         for root in self.roots:
             for directory, subdirs, names in os.walk(root):
                 subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS
-                              and not (self.excluded and self.excluded(os.path.join(directory, d)))]
+                              and not (self.excluded and self.excluded(os.path.join(directory, d)))
+                              and not (shown_only and self.is_hidden(os.path.join(directory, d)))]
                 for name in names:
-                    yield os.path.join(directory, name)
+                    path = os.path.join(directory, name)
+                    if not (shown_only and self.is_hidden(path)):
+                        yield path
 
     def _scan(self) -> Dict[str, Tuple[int, int]]:
         found: Dict[str, Tuple[int, int]] = {}
@@ -715,11 +729,14 @@ class ProjectIndex:
     def members_of(self, name: str, kind: Optional[str] = None) -> List[Symbol]:
         return [s for s in self._members.get(name.lower(), []) if kind is None or s.kind == kind]
 
-    def missing_implementations(self) -> List[Tuple[Symbol, str, str]]:
-        """(class, interface or abstract class, method) for concrete classes lacking an inherited method."""
+    def missing_implementations(self, shown_only: bool = False) -> List[Tuple[Symbol, str, str]]:
+        """(class, interface or abstract class, method) for concrete classes lacking an inherited method; with ``shown_only`` the classes
+        of hidden files are not looked at (they still are the ancestors of the others)."""
         result: List[Tuple[Symbol, str, str]] = []
         for symbol in self.symbols:
             if symbol.container is not None or symbol.kind != "class" or symbol.abstract:
+                continue
+            if shown_only and self.is_hidden(symbol.file):
                 continue
             provided = set()
             for candidate in [symbol] + [a for a in self.supertypes(symbol.name) if a.kind != "unresolved"]:
@@ -818,9 +835,12 @@ class ProjectIndex:
             names.extend(symbol.supertypes + symbol.traits + symbol.references)
         return list(dict.fromkeys(names))
 
-    def unresolved_supertypes(self) -> List[Tuple[Symbol, str]]:
+    def unresolved_supertypes(self, shown_only: bool = False) -> List[Tuple[Symbol, str]]:
+        """(type, parent) for the parents that the index does not know; with ``shown_only`` the types of hidden files are left out."""
         result = []
         for symbol in self.symbols:
+            if shown_only and self.is_hidden(symbol.file):
+                continue
             if symbol.container is None and symbol.kind in ("class", "interface", "trait", "enum"):
                 for parent in symbol.supertypes + symbol.traits:
                     if not self.find(parent):
@@ -832,7 +852,7 @@ class ProjectIndex:
         flags = 0 if case_sensitive else re.IGNORECASE
         matcher = re.compile(pattern if regex else re.escape(pattern), flags)
         hits: List[SearchHit] = []
-        for path in sorted(self._walk()):
+        for path in sorted(self._walk(shown_only=True)):  # a hidden folder is indexed, but it is not searched
             if not fnmatch.fnmatch(os.path.basename(path), glob):
                 continue
             try:
@@ -850,23 +870,25 @@ class ProjectIndex:
         return hits
         return hits
 
-    def inspect(self) -> List[Inspection]:
-        """Inspections over the project: diagnostics of every file and unresolved supertypes."""
+    def inspect(self, include_hidden: bool = False) -> List[Inspection]:
+        """Inspections over the project: diagnostics of every file and unresolved supertypes. The files that are hidden are indexed, so
+        what the shown ones use from them resolves, but they are inspected themselves only with ``include_hidden``."""
         results: List[Inspection] = []
-        for path in sorted(self.files):
+        shown = [path for path in sorted(self.files) if include_hidden or not self.is_hidden(path)]
+        for path in shown:
             with open(path, encoding="utf-8", errors="replace") as handle:
                 text = handle.read()
             settings = self.settings_for(path)
             detection = languages.detect_file(path, settings.custom)
             for item in diagnostics.analyze(text, detection, settings):
                 results.append(Inspection(path, item.line, item.column, item.severity, item.code, item.message))
-        for symbol, missing in self.unresolved_supertypes():
+        for symbol, missing in self.unresolved_supertypes(shown_only=not include_hidden):
             results.append(Inspection(symbol.file, symbol.line, symbol.column, "warning", "unresolved-supertype",
                                       f"{symbol.short} extends or implements unknown type {missing}"))
-        for symbol, interface, method in self.missing_implementations():
+        for symbol, interface, method in self.missing_implementations(shown_only=not include_hidden):
             results.append(Inspection(symbol.file, symbol.line, symbol.column, "error", "missing-implementation",
                                       f"{symbol.short} does not implement {method}() from {interface}"))
-        for path in sorted(self.files):
+        for path in shown:
             if os.path.splitext(path)[1].lower() in PHP_EXTENSIONS:
                 with open(path, encoding="utf-8", errors="replace") as handle:
                     text = handle.read()

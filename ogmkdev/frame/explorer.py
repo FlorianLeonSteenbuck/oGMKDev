@@ -3,9 +3,10 @@
 It is the top of File Tree in the project settings (Settings > Project Settings...), so the folders of a project are managed where its
 other settings are, and not in a folder manager of their own. A row is a folder or a file of the project folder, or of a folder
 attached to it. The name of a folder has the colour of its role, the colour it has in the tree of the Files tool; what is not shown
-(ignored, or a dot-folder) is dimmed and struck through. The buttons under the tree say what the selected folder is: Automatic (no
-rule of its own: the rule of a folder above or the names in the settings decide), No role, one of the roles, or Ignored; the
-check mark of a row shows or ignores it. The choice goes into the settings the dialog holds, as the rule of that folder or as an entry
+(ignored, or a dot-folder) is dimmed and struck through; a folder that is hidden (still indexed, so what it declares is known) is dimmed
+too, without the line. The buttons under the tree say what the selected folder is: Automatic (no rule of its own: the rule of a
+folder above or the names in the settings decide), No role, one of the roles, Hidden or Ignored; the check mark of a row shows or
+ignores it. The choice goes into the settings the dialog holds, as the rule of that folder or as an entry
 of the ignored folders (``ogmkdev/folderconfig.py``), and the tree is coloured again at once. The .editorconfig changes when the
 dialog is saved, and the tree of the Files tool follows then.
 
@@ -42,6 +43,8 @@ HINTS = {
     "build": "A build folder, and everything below it",
     "artifacts": "A folder of artifacts, and everything below it",
     "assets": "A folder of assets, and everything below it",
+    folderconfig.HIDDEN: "Not in the tree, not searched, not inspected; but indexed, so its classes and functions still resolve "
+                         "and complete (vendor, include); nor is anything below it shown",
     folderconfig.IGNORED: "Not in the tree, not indexed, not searched; nor is anything below it",
 }
 NOTHING_SELECTED = "Select a folder or a file, then choose what it is."
@@ -135,18 +138,22 @@ class FolderExplorer(Gtk.Box):
         workspace = self.workspace
         ignored = bool(workspace.excluded_by(path))
         dot = not ignored and workspace.is_dot_hidden(path)
+        hidden = not ignored and not dot and workspace.is_concealed(path)  # not shown, but indexed
         role, _reason = workspace.decide(path)
-        has_rule = is_dir and folderconfig.choice_of(workspace, path) not in (folderconfig.AUTO, folderconfig.IGNORED)
+        has_rule = is_dir and folderconfig.choice_of(workspace, path) not in (folderconfig.AUTO, folderconfig.HIDDEN,
+                                                                              folderconfig.IGNORED)
         muted = theme.muted_colour(self.mode)
         if ignored:
             label, name_colour = "Ignored", muted
         elif dot:
             label, name_colour = "Dot-folder" if is_dir else "Dot-file", muted
+        elif hidden:
+            label, name_colour = "Hidden, indexed", muted
         elif role:
             label, name_colour = self._labels[role], theme.role_colour(self.mode, role)
         else:
             label, name_colour = ("No role" if has_rule else ""), None
-        return [name_colour, label, name_colour if label else None, not (ignored or dot),
+        return [name_colour, label, name_colour if label else None, not (ignored or dot or hidden),
                 not workspace.is_dot_hidden(path), ignored or dot, BOLD if has_rule else NORMAL]
 
     def _row(self, name: str, path: str, is_dir: bool, root: bool = False) -> list:
@@ -291,7 +298,7 @@ class FolderExplorer(Gtk.Box):
             self.toggle_shown(self.store[iterator][PATH])
 
     def toggle_shown(self, path: str) -> folderconfig.Change:
-        """The check mark of a row: a shown row is ignored, an ignored one is shown. The role the row has stays."""
+        """The check mark of a row: a shown row is ignored, one that is ignored or hidden is shown. The role the row has stays."""
         shown = not self.workspace.is_hidden(path)
         change = folderconfig.apply_visibility(self.workspace, self._read(), path, not shown)
         self._apply(change)

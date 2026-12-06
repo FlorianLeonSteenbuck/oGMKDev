@@ -2,12 +2,14 @@
 
 The folders of a project get their role (source, test, build, artifacts, assets) from the names in the lists of the settings
 (``ogmkdev_test_roots`` and the like), from the folder rules (``ogmkdev_folder_rules``, ``NAME=ROLE`` pairs, the first match wins), and
-a folder or file is hidden when an entry of ``ogmkdev_exclude`` names it. This module turns "this folder is a test folder", "this one is
-not to be shown" or "decide by the names again" into the new texts of those two settings, and says in words what decides now.
-It knows no GTK: the explorer of the project settings (``ogmkdev/frame/explorer.py``) calls it, and the tests look at the texts.
+a folder or file is not shown when an entry of ``ogmkdev_exclude`` (ignored: not indexed either) or of ``ogmkdev_hide`` (hidden: still
+indexed) names it. This module turns "this folder is a test folder", "this one is not to be shown" or "decide by the names again" into
+the new texts of those settings, and says in words what decides now. It knows no GTK: the explorer of the project settings
+(``ogmkdev/frame/explorer.py``) calls it, and the tests look at the texts.
 
 A choice is one of ``CHOICES``: ``auto`` (no rule of its own: the names decide), ``none`` (no role, whatever the name), one of the
-roles, or ``ignored`` (not in the tree, not indexed, not searched). A rule applies to the folder it names and to everything below it.
+roles, ``hidden`` (not in the tree, not searched, not inspected, but indexed: ``vendor`` and ``include`` stay known) or ``ignored``
+(not in the tree, not indexed, not searched). A rule applies to the folder it names and to everything below it.
 """
 
 from __future__ import annotations
@@ -18,13 +20,14 @@ from typing import Dict, List, NamedTuple, Sequence, Tuple
 
 from .workspace import DEFAULT_EXCLUDES, Workspace, _items
 
-AUTO, NONE, IGNORED = "auto", "none", "ignored"
+AUTO, NONE, HIDDEN, IGNORED = "auto", "none", "hidden", "ignored"
+SHOWN = "shown"  # what a folder is when neither list names it (a visibility, not a button)
 ROLE_ORDER = ("source", "test", "build", "artifacts", "assets")  # the roles of ``workspace.ROLES``, in the order of the buttons
-CHOICES = (AUTO, NONE, *ROLE_ORDER, IGNORED)
-RULES_KEY, EXCLUDE_KEY = "ogmkdev_folder_rules", "ogmkdev_exclude"
+CHOICES = (AUTO, NONE, *ROLE_ORDER, HIDDEN, IGNORED)
+RULES_KEY, EXCLUDE_KEY, HIDE_KEY = "ogmkdev_folder_rules", "ogmkdev_exclude", "ogmkdev_hide"
 # the settings the roles and the hiding are made of: the explorer builds its Workspace from their texts
 KEYS = ("ogmkdev_source_roots", "ogmkdev_test_roots", "ogmkdev_build_roots", "ogmkdev_artifact_roots", "ogmkdev_asset_roots",
-        RULES_KEY, EXCLUDE_KEY)
+        RULES_KEY, EXCLUDE_KEY, HIDE_KEY)
 
 
 class Change(NamedTuple):
@@ -57,57 +60,83 @@ def rules_with(text: str, relative: str, choice: str) -> str:
     return "; ".join(entries)
 
 
-def excludes_with(text: str, relative: str, hidden: bool, workspace: Workspace, path: str) -> Tuple[str, Tuple[str, ...]]:
-    """The text of the ignored folders with the path ``relative`` ignored or shown, and what changes besides it. To ignore is to add
-    the path. To show is to drop the entries that hide it, and a name like ``vendor`` or a pattern like ``*.iml`` hides every folder
-    or file that matches, so showing one shows them all: the notes say so."""
+# what the two lists of the folders that are not shown are called in words
+WORDS = {EXCLUDE_KEY: "ignored", HIDE_KEY: "hidden"}
+DOT_NOTE = "its name starts with a dot: it is never shown, so there is nothing to choose"
+
+
+def _entries_after(text: str, relative: str, key: str, wanted: str, naming: Sequence[str]) -> Tuple[str, List[str]]:
+    """The text of one list of the folders that are not shown, for a path that is to be in the list ``wanted`` (``""`` for none).
+    The list that is wanted gets the path unless one of its entries names it already, and any other list drops the entries that name
+    it. Returns the new text and the entries that were dropped."""
     entries = list(_items(text))
-    if hidden:
-        if relative not in entries and not workspace.excluded_by(path):
+    if key == wanted:
+        if relative not in entries and not naming:
             entries.append(relative)
-        return ",".join(entries), ()
-    hiding = set(workspace.excluded_by(path))
-    kept = [entry for entry in entries if entry not in hiding]
-    notes = tuple(f"'{entry}' is no longer ignored: it hid everything that matches it, not only this one"
-                  for entry in sorted(hiding) if "/" not in entry)
-    return ",".join(kept), notes
+        return ",".join(entries), []
+    dropped = [entry for entry in entries if entry in set(naming)]
+    return ",".join(entry for entry in entries if entry not in dropped), dropped
+
+
+def apply_state(workspace: Workspace, props: Dict[str, str], path: str, state: str) -> Change:
+    """What showing, hiding or ignoring the folder or file ``path`` changes in the settings, and nothing else: the role the folder has
+    is kept, so a folder that is shown again is what it was. ``state`` is ``SHOWN``, ``HIDDEN`` (not shown and not searched, but
+    indexed) or ``IGNORED`` (not indexed either). A path is in one list at most: what puts it in one takes it out of the other. A name
+    like ``vendor`` or a pattern like ``*.iml`` names every folder or file that matches, so what drops one drops them all: the notes say
+    so. A project folder itself and a path outside the project folders change nothing, and nor does a dot-folder or dot-file: it is
+    never shown, whatever the settings say."""
+    located = workspace.folder_of(path)
+    if located is None or located[1] in ("", "."):
+        return Change({}, ())
+    if workspace.is_dot_hidden(path):
+        return Change({}, (DOT_NOTE,))
+    relative = located[1]
+    wanted = {IGNORED: EXCLUDE_KEY, HIDDEN: HIDE_KEY}.get(state, "")
+    olds = {EXCLUDE_KEY: props.get(EXCLUDE_KEY, ",".join(DEFAULT_EXCLUDES)), HIDE_KEY: props.get(HIDE_KEY, "")}
+    naming = {EXCLUDE_KEY: workspace.excluded_by(path), HIDE_KEY: workspace.hidden_by(path)}
+    values: Dict[str, str] = {}
+    notes: List[str] = []
+    for key in (EXCLUDE_KEY, HIDE_KEY):
+        new, dropped = _entries_after(olds[key], relative, key, wanted, naming[key])
+        if _items(new) != _items(olds[key]):
+            values[key] = new
+        for entry in dropped:
+            if "/" in entry:
+                continue  # a path names its own folder and what is below it: nothing else changes
+            if entry == relative and wanted:  # the same name now stands in the other list
+                notes.append(f"'{entry}' is now {WORDS[wanted]} instead of {WORDS[key]}: it counts for everything that matches it, "
+                             "not only this one")
+            else:
+                notes.append(f"'{entry}' is no longer {WORDS[key]}: it hid everything that matches it, not only this one")
+    return Change(values, tuple(notes))
+
+
+def apply_visibility(workspace: Workspace, props: Dict[str, str], path: str, shown: bool) -> Change:
+    """What showing or ignoring the folder or file ``path`` changes (see ``apply_state``): the check mark of a row in the explorer."""
+    return apply_state(workspace, props, path, SHOWN if shown else IGNORED)
 
 
 def choice_of(workspace: Workspace, path: str) -> str:
-    """The choice a folder or file has now: ``ignored`` when an entry of the ignored folders names it, ``none`` or a role when a rule
-    names exactly this folder, ``auto`` otherwise (a role that comes from a name, or from a rule of a folder above, is automatic)."""
+    """The choice a folder or file has now: ``ignored`` when an entry of the ignored folders names it, ``hidden`` when an entry of the
+    hidden folders does, ``none`` or a role when a rule names exactly this folder, ``auto`` otherwise (a role that comes from a name,
+    or from a rule of a folder above, is automatic)."""
     if workspace.excluded_by(path):
         return IGNORED
     located = workspace.folder_of(path)
     if located is None or located[1] in ("", "."):
         return AUTO
+    if workspace.hidden_by(path) and not workspace.is_dot_hidden(path):
+        return HIDDEN
     for pattern, rule_role in workspace.rules:
         if pattern in (located[1], rule_pattern(located[1])):
             return rule_role
     return AUTO
 
 
-DOT_NOTE = "its name starts with a dot: it is never shown, so there is nothing to choose"
-
-
-def apply_visibility(workspace: Workspace, props: Dict[str, str], path: str, shown: bool) -> Change:
-    """What showing or ignoring the folder or file ``path`` changes in the settings, and nothing else: the role the folder has is
-    kept, so a folder that is shown again is what it was. A project folder itself and a path outside the project folders change nothing,
-    and nor does a dot-folder or dot-file: it is never shown, whatever the settings say."""
-    located = workspace.folder_of(path)
-    if located is None or located[1] in ("", "."):
-        return Change({}, ())
-    if workspace.is_dot_hidden(path):
-        return Change({}, (DOT_NOTE,))
-    old_excludes = props.get(EXCLUDE_KEY, ",".join(DEFAULT_EXCLUDES))
-    new_excludes, notes = excludes_with(old_excludes, located[1], not shown, workspace, path)
-    return Change({EXCLUDE_KEY: new_excludes} if _items(new_excludes) != _items(old_excludes) else {}, notes)
-
-
 def apply_choice(workspace: Workspace, props: Dict[str, str], path: str, choice: str) -> Change:
     """What choosing ``choice`` for the folder or file ``path`` changes in the settings (``props`` are their texts now). A project
-    folder itself, a path outside the project folders and a dot-folder change nothing. Any choice but ``ignored`` shows what was
-    ignored. A file has no role: it takes ``ignored`` and ``auto``."""
+    folder itself, a path outside the project folders and a dot-folder change nothing. Any choice but ``hidden`` and ``ignored`` shows
+    what was hidden or ignored. A file has no role: it takes ``hidden``, ``ignored`` and ``auto``."""
     if choice not in CHOICES:
         raise ValueError(f"unknown choice {choice!r}")
     located = workspace.folder_of(path)
@@ -116,11 +145,12 @@ def apply_choice(workspace: Workspace, props: Dict[str, str], path: str, choice:
     if workspace.is_dot_hidden(path):
         return Change({}, (DOT_NOTE,))
     is_folder = os.path.isdir(path)
-    if not is_folder and choice not in (AUTO, IGNORED):
-        return Change({}, ("a file has no role: it can be ignored or shown",))
-    visibility = apply_visibility(workspace, props, path, shown=choice != IGNORED)
+    if not is_folder and choice not in (AUTO, HIDDEN, IGNORED):
+        return Change({}, ("a file has no role: it can be hidden, ignored or shown",))
+    state = choice if choice in (HIDDEN, IGNORED) else SHOWN
+    visibility = apply_state(workspace, props, path, state)
     values = dict(visibility.values)
-    if choice != IGNORED and is_folder:
+    if state == SHOWN and is_folder:
         old_rules = props.get(RULES_KEY, "")
         new_rules = rules_with(old_rules, located[1], choice)
         if new_rules != old_rules:
@@ -145,4 +175,4 @@ def describe(workspace: Workspace, path: str) -> str:
 def role_labels() -> Sequence[Tuple[str, str]]:
     """(choice, label) in the order of the buttons of the explorer."""
     return ((AUTO, "Automatic"), (NONE, "No role"), ("source", "Source"), ("test", "Test"), ("build", "Build"),
-            ("artifacts", "Artifacts"), ("assets", "Assets"), (IGNORED, "Ignored"))
+            ("artifacts", "Artifacts"), ("assets", "Assets"), (HIDDEN, "Hidden"), (IGNORED, "Ignored"))

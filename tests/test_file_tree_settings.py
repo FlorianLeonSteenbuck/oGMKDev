@@ -1,5 +1,5 @@
 """The settings categories of the file tree and of the TODO colours: File Tree holds the folders of the tree, its folder rules,
-its ignored folders and its Git colours; Colors / TODO has one group for the standard style and one for each keyword."""
+its ignored and hidden folders and its Git colours; Colors / TODO has one group for the standard style and one for each keyword."""
 
 import unittest
 
@@ -15,14 +15,22 @@ def _node(tree, name):
 
 
 class FileTreeCategoryTest(unittest.TestCase):
-    def test_the_file_tree_has_folders_rules_ignored_folders_and_git_colours(self):
+    def test_the_file_tree_has_folders_rules_ignored_and_hidden_folders_and_git_colours(self):
         file_tree = _node(settings_module.category_tree(), "File Tree")
-        self.assertEqual(["Folders", "Git", "Ignored", "Rules"], sorted(node["name"] for node in file_tree["children"]))
+        self.assertEqual(["Folders", "Git", "Hidden", "Ignored", "Rules"],
+                         sorted(node["name"] for node in file_tree["children"]))
         keys = {setting.key for setting in settings_module.SCHEMA if settings_module.in_category(setting, "File Tree")}
-        for key in ("ogmkdev_attached_folders", "ogmkdev_test_roots", "ogmkdev_folder_rules", "ogmkdev_exclude",
-                    "ogmkdev_git_colors"):
+        for key in ("ogmkdev_attached_folders", "ogmkdev_test_roots", "ogmkdev_folder_rules", "ogmkdev_exclude", "ogmkdev_hide",
+                    "ogmkdev_inspect_hidden", "ogmkdev_git_colors"):
             with self.subTest(key=key):
                 self.assertIn(key, keys)
+
+    def test_the_hidden_folders_are_a_list_that_is_empty_and_vendor_stays_ignored_until_it_is_chosen(self):
+        hidden = settings_module.SETTINGS_BY_KEY["ogmkdev_hide"]
+        self.assertEqual(("File Tree / Hidden", "list", ""), (hidden.group, hidden.kind, hidden.default))
+        self.assertIn("vendor", settings_module.SETTINGS_BY_KEY["ogmkdev_exclude"].default.split(","))
+        inspect = settings_module.SETTINGS_BY_KEY["ogmkdev_inspect_hidden"]
+        self.assertEqual(("off", ("on", "off")), (inspect.default, tuple(inspect.choices)))
 
     def test_the_attached_folders_are_a_project_setting_in_the_file_tree(self):
         setting = settings_module.SETTINGS_BY_KEY["ogmkdev_attached_folders"]
