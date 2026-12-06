@@ -550,6 +550,19 @@ still called that when it is read back).
   copies the entry. `ogmkdev_markup_inspection = off` switches the element parts off; the outline of a script
   stays, and PHP files have neither.
 
+  The selectors are made of what the elements are called (tag, id, classes, attributes) and never of the place among
+  the siblings: there is no `:nth-child` and no `[2]`. *unique* is the shortest form that selects only this element: its
+  id, its tag, a class or an attribute, or a few of them, with an ancestor in front when needed (`#main`,
+  `input[name="user"]`, `.a p`, `section p`). *explicit* is the tag path from the root (`svg > defs > linearGradient`,
+  `/svg/defs/linearGradient`), *implicit* the ids and classes of the elements that have them (`#main.page .item`), and
+  *full* the tag path with the id, classes and attributes of every element (`svg > defs > linearGradient#grad`). Elements
+  that look the same, such as the items of a list without ids, classes or attributes, cannot be told apart without
+  counting: the forms then select all of them and the menu says how many (`CSS unique:  li   (3 elements)`). The
+  attributes that count as names are all but `id`, `class`, `style`, namespace declarations and long values, the hooks
+  (`data-testid`, `name`) and those that say what the element is or where it leads (`type`, `role`, `href`) first.
+  Tests (`tests/test_selectors.py`) include a check of every form of every element by lxml (XPath) and soupsieve (CSS)
+  when these are installed (`tests/test_selectors_engines.py`).
+
 ## Workspace and keyboard
 
 - **Workspace** (JetBrains-style): source folders (`ogmkdev_source_roots`), test folders

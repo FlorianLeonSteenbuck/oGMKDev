@@ -7,10 +7,8 @@ Checks, used by :mod:`ogmkdev.diagnostics`:
 * duplicate ``id`` values in XML, SVG and HTML (``duplicate-id``, warning);
 * unbalanced braces in CSS, SCSS and LESS (``css-braces``, error); Sass is indented and has no braces.
 
-Documents as elements (:func:`collect`): each element with its parent, its place among the element
-siblings (``child_position``, CSS ``:nth-child``) and among the siblings with the same tag
-(``type_position``, XPath ``[n]``), its attributes, and the character offsets of its start tag and of its
-end. :func:`element_at` finds the innermost element under a cursor, and
+Documents as elements (:func:`collect`): each element with its parent, its attributes, and the character
+offsets of its start tag and of its end. :func:`element_at` finds the innermost element under a cursor, and
 :func:`reference_at` the value of a file or id reference under a cursor. All line and column numbers are
 1-based.
 """
@@ -177,8 +175,6 @@ class Element:
     column: int
     start: int          # character offsets: the start tag, and the end of the element
     end: int
-    child_position: int  # 1-based among the element siblings
-    type_position: int   # 1-based among the element siblings with the same tag
 
 
 class _Lines:
@@ -211,14 +207,10 @@ class _Lines:
         return len(text)
 
 
-def _new_element(index, tag, attributes, depth, parent, line, column, start, end, counts, tag_counts) -> Element:
-    counts[parent] = counts.get(parent, 0) + 1
-    key = (parent, tag)
-    tag_counts[key] = tag_counts.get(key, 0) + 1
+def _new_element(index, tag, attributes, depth, parent, line, column, start, end) -> Element:
     return Element(index=index, tag=tag, id=attributes.get("id", ""),
                    classes=tuple(attributes.get("class", "").split()), attributes=attributes, depth=depth,
-                   parent=parent, line=line, column=column, start=start, end=end,
-                   child_position=counts[parent], type_position=tag_counts[key])
+                   parent=parent, line=line, column=column, start=start, end=end)
 
 
 class _HtmlCollector(HTMLParser):
@@ -228,8 +220,6 @@ class _HtmlCollector(HTMLParser):
         self.lines = _Lines(text)
         self.elements: List[Element] = []
         self.stack: List[int] = []
-        self.counts: Dict[Optional[int], int] = {}
-        self.tag_counts: Dict[Tuple[Optional[int], str], int] = {}
 
     def _here(self) -> Tuple[int, int, int]:
         line, column = self.getpos()
@@ -240,7 +230,7 @@ class _HtmlCollector(HTMLParser):
         parent = self.stack[-1] if self.stack else None
         attributes = {name: (value or "") for name, value in attrs}
         element = _new_element(len(self.elements), tag, attributes, len(self.stack), parent, line, column + 1,
-                               start, self.lines.tag_end(start), self.counts, self.tag_counts)
+                               start, self.lines.tag_end(start))
         self.elements.append(element)
         if tag not in VOID_ELEMENTS:
             self.stack.append(element.index)
@@ -262,15 +252,13 @@ def _collect_xml(text: str) -> Tuple[List[Element], Optional[str]]:
     parser = expat.ParserCreate(encoding="utf-8")
     elements: List[Element] = []
     stack: List[int] = []
-    counts: Dict[Optional[int], int] = {}
-    tag_counts: Dict[Tuple[Optional[int], str], int] = {}
 
     def start(name, attributes):
         line, column = parser.CurrentLineNumber, parser.CurrentColumnNumber
         start_offset = lines.offset(line, column)
         parent = stack[-1] if stack else None
         element = _new_element(len(elements), name, dict(attributes), len(stack), parent, line, column + 1,
-                               start_offset, lines.tag_end(start_offset), counts, tag_counts)
+                               start_offset, lines.tag_end(start_offset))
         elements.append(element)
         stack.append(element.index)
 
