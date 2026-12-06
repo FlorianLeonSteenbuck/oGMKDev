@@ -1,14 +1,16 @@
 """Runs the unittest tests of a folder and writes a JUnit XML report:
 
-    python -I junit_unittest.py --junit=REPORT FOLDER
+    python -I junit_unittest.py --junit=REPORT FOLDER [-k PATTERN]...
 
 The test files are the test_*.py, *_test.py and tests.py files of the folder, outside hidden, build and dependency folders.
 Each file is loaded by its path, so folders without __init__.py work too; a file that does not load is one error. The exit
-code is 1 when a test failed, errored or did not load. The file stands on its own and does not import the IDE: the IDE runs it
+code is 1 when a test failed, errored or did not load. With -k only the tests whose id matches a pattern run, as with
+``python -m unittest -k``: a pattern with * is a pattern of fnmatch, any other is a part of the id. The file stands on its own and does not import the IDE: the IDE runs it
 and reads the report (ogmkdev/testing.py).
 """
 
 import argparse
+import fnmatch
 import importlib.util
 import os
 import re
@@ -53,6 +55,22 @@ def load(folder):
             continue
         suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(module))
     return suite, broken
+
+
+def matches(test_id, patterns):
+    """Whether a test id is one that the patterns of -k want: a pattern with * matches the whole id, another a part of it."""
+    return any(fnmatch.fnmatchcase(test_id, pattern) if "*" in pattern else pattern in test_id for pattern in patterns)
+
+
+def only(suite, patterns):
+    """The tests of a suite (and of the suites in it) whose id matches a pattern, in one suite."""
+    kept = unittest.TestSuite()
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            kept.addTests(only(test, patterns))
+        elif matches(test.id(), patterns):
+            kept.addTest(test)
+    return kept
 
 
 class Recorder(unittest.TestResult):
@@ -117,9 +135,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the unittest tests of a folder and write a JUnit report.")
     parser.add_argument("--junit", required=True, help="the report file to write")
     parser.add_argument("folder", help="the folder with the test files")
+    parser.add_argument("-k", dest="patterns", action="append", default=[], metavar="PATTERN",
+                        help="run only the tests whose id matches (a part of the id, or a pattern with *); repeatable")
     args = parser.parse_args(argv)
     folder = os.path.abspath(args.folder)
     suite, broken = load(folder)
+    if args.patterns:
+        suite = only(suite, args.patterns)
     recorder = Recorder()
     suite.run(recorder)
     records = list(recorder.records)

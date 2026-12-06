@@ -20,7 +20,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib  # noqa: E402
 
-from .. import processes, testing, theme  # noqa: E402
+from .. import processes, runconfig, testing, theme  # noqa: E402
 from ..kit import Failure  # noqa: E402
 from .services_view import ServicesView  # noqa: E402
 from .testview import COL_OBJECT, _summary  # noqa: E402
@@ -160,6 +160,11 @@ class ServicesMixin:
             raise RuntimeError("a debug session runs: stop it first")
         if names:
             self._select_run_configuration(names[0])
+        config = self._selected_run_config()
+        if config is not None and config.type == runconfig.TESTS_TYPE:  # its runners are services of their own
+            if not self.run_tests_configuration(config):
+                raise RuntimeError(self.status.get_text())
+            return
         before = self._process
         self.run_selected()
         if self._process is before:  # the Run tab says why on its status line
@@ -190,12 +195,14 @@ class ServicesMixin:
 
     # ------------------------------------------------------------------------------------------------ tests
 
-    def _adopt_runners(self, runners) -> None:
-        """Every unit test runner of the folder is a service of its own, ``tests:NAME``. The services of runners that are
-        gone leave; a runner that is there again is the one found now (its arguments may have changed)."""
+    def _adopt_runners(self, runners, replace: bool = True) -> None:
+        """Every unit test runner of the folder is a service of its own, ``tests:NAME``, and so is every runner of a run
+        configuration. The services of runners of the folder that are gone leave (``replace`` false: none does); a runner that
+        is there again is the one found now (its arguments may have changed)."""
         found = {f"tests:{runner.name}": runner for runner in runners}
         services = self.manage.services
-        for name in [name for name in self._runner_units if name not in found]:
+        for name in [name for name, runner in self._runner_units.items()
+                     if replace and name not in found and not runner.configured]:
             services.remove(name)
             del self._runner_units[name]
         for name, runner in found.items():

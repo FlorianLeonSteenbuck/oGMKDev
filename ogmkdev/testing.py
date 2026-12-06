@@ -8,6 +8,9 @@ service.py), and ``RunnerServices`` keeps one such service for each runner: a ru
 its own, and runners run side by side. A run can be cancelled, which ends its process group, and each finished run goes to
 the deliver callback at once. A run is read from the report file its command writes (JUnit or xUnit XML), from its output
 (TAP, the JSON events of ``go test``, the lines of ``cargo test``), or from its exit code (a script).
+
+A run configuration of unit tests (type OgmkdevTestsConfigurationType, see runconfig.py) names a runner and gives it arguments, a
+folder and variables: ``configured_runners`` makes the runners of such a configuration from the ones the folder has.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -22,16 +26,23 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ElementTree
-from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from . import processes
+from .outcome import Failure, failed
 from .service import Cancelled, Service
+
+if TYPE_CHECKING:
+    from .runconfig import RunConfiguration
 
 PASS, FAIL, ERROR, SKIP = "pass", "fail", "error", "skip"
 OUTPUT_LIMIT = 200_000
 SKIP_DIRS = frozenset({".git", "node_modules", "vendor", "__pycache__", "target", "build", "dist", "venv", ".venv",
                        "out", "bin", "obj"})
+# the runners find_runners names, as a configuration chooses one: PhantomJS has a runner for each script ("PhantomJS tests/a.js"),
+# and the name of the kind stands for all of them
+RUNNER_NAMES = ("PHPUnit", "pytest", "unittest", "Node test", "go test", "cargo test", "Maven", "Gradle", "CasperJS", "PhantomJS")
 CASPER_MARKERS = ("casper.test.begin",)
 PHANTOM_MARKERS = ("phantom.exit", "require('webpage')", 'require("webpage")')
 
@@ -55,6 +66,9 @@ class Runner:
     report: str = "exit"  # junit, xunit, tap, gojson, cargo, exit or junit-dir
     problem: str = ""  # why it cannot run: the command is missing, or the folder has nothing to run
     report_dir: str = ""  # junit-dir: the folder of the reports, relative to the runner's folder
+    env: Dict[str, str] = field(default_factory=dict)  # variables over the environment of this program
+    options_at: Optional[int] = None  # where the arguments of a configuration go in argv: after the options, before the files
+    configured: bool = False  # made from a run configuration: it is not one of the runners that Run all runs
 
 
 @dataclass
@@ -99,6 +113,37 @@ def find_runners(folder: str, which: Callable[[str], Optional[str]] = shutil.whi
     return found
 
 
+def configured_runners(config: "RunConfiguration", project_dir: str,
+                       which: Callable[[str], Optional[str]] = shutil.which) -> Union[List[Runner], Failure]:
+    """The runners of a run configuration of unit tests: the runners its working folder has, of the kind it names (RUNNER), with
+    its arguments (PARAMETERS) added to their command, and its variables. The runner of a configuration is named for it; a kind
+    that has more than one runner (a PhantomJS script each) names each by the configuration and the script. It is a Failure
+    when the folder has no tests of that kind, which the configuration says."""
+    wanted = (config.option("RUNNER") or "").strip()
+    if not wanted:
+        return failed(f"{config.name}: the runner is empty")
+    folder = config.working_directory(project_dir)
+    if not os.path.isdir(folder):
+        return failed(f"{config.name}: the working folder {folder} does not exist")
+    try:
+        arguments = shlex.split(config.expanded("PARAMETERS", project_dir))
+    except ValueError as error:
+        return failed(f"{config.name}: the arguments are no command line: {error}")
+    found = [runner for runner in find_runners(folder, which) if runner.name == wanted or runner.name.startswith(wanted + " ")]
+    if not found:
+        return failed(f"{config.name}: {folder} has no {wanted} tests")
+    variables = config.variables(project_dir)
+    made = []
+    for runner in found:
+        argv = list(runner.argv)
+        if argv:  # a runner that cannot run keeps its problem, and nothing to add the arguments to
+            at = len(argv) if runner.options_at is None else runner.options_at
+            argv[at:at] = arguments
+        name = config.name if len(found) == 1 else f"{config.name}: {runner.name}"
+        made.append(replace(runner, name=name, argv=argv, env={**runner.env, **variables}, configured=True))
+    return made
+
+
 def _phpunit(folder: str, which) -> List[Runner]:
     configured = any(os.path.isfile(os.path.join(folder, name)) for name in ("phpunit.xml", "phpunit.xml.dist"))
     local = os.path.join(folder, "vendor", "bin", "phpunit")
@@ -117,7 +162,7 @@ def _casper(folder: str, which) -> List[Runner]:
     command = which("casperjs")
     if not command:
         return [Runner("CasperJS", folder, [], "xunit", "casperjs is not installed")]
-    return [Runner("CasperJS", folder, [command, "test", "--xunit={report}", *files], "xunit")]
+    return [Runner("CasperJS", folder, [command, "test", "--xunit={report}", *files], "xunit", options_at=3)]
 
 
 def _phantom(folder: str, which) -> List[Runner]:
@@ -155,7 +200,7 @@ def _node(folder: str, which) -> List[Runner]:
     command = which("node")
     if not command:
         return [Runner("Node test", folder, [], "tap", "node is not installed")]
-    return [Runner("Node test", folder, [command, "--test", "--test-reporter=tap", *tests], "tap")]
+    return [Runner("Node test", folder, [command, "--test", "--test-reporter=tap", *tests], "tap", options_at=3)]
 
 
 def _go(folder: str, which) -> List[Runner]:
@@ -356,8 +401,9 @@ def run_runner(runner: Runner, cancel: Optional[threading.Event] = None) -> RunR
         report = os.path.join(temp, "report.xml")
         argv = [part.replace("{report}", report) for part in runner.argv]
         chunks: List[str] = []
-        process = subprocess.Popen(argv, cwd=runner.folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen(argv, cwd=runner.folder, env={**os.environ, **runner.env} if runner.env else None,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   start_new_session=True)
         reader = threading.Thread(target=_collect, args=(process.stdout, chunks), daemon=True)
         reader.start()
         cancelled = False

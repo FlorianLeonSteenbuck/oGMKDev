@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Tuple, Union
 
 from .outcome import Failure, failed
+from .testing import RUNNER_NAMES
 
 COMPONENT_NAMES = ("ProjectRunConfigurationManager", "RunManager")
 RUN_DIR = ".run"
@@ -40,6 +41,7 @@ PYTHON_TYPE = "PythonConfigurationType"
 SHELL_TYPE = "ShConfigurationType"
 GDB_TYPE = "OgmkdevGdbConfigurationType"
 XDEBUG_TYPE = "OgmkdevXdebugConfigurationType"
+TESTS_TYPE = "OgmkdevTestsConfigurationType"
 
 
 class RunConfigError(ValueError):
@@ -75,11 +77,13 @@ class RunConfiguration:
         """The folder the program runs in: WORKING_DIRECTORY, the project folder when there is none."""
         return _expand(self.option("WORKING_DIRECTORY") or "$PROJECT_DIR$", project_dir)
 
+    def variables(self, project_dir: str) -> Dict[str, str]:
+        """The variables of the configuration, with $PROJECT_DIR$ replaced by the project folder."""
+        return {key: _expand(value, project_dir) for key, value in self.envs.items()}
+
     def environment(self, project_dir: str) -> Dict[str, str]:
         """The environment of the program: that of this one, with the variables of the configuration over it."""
-        env = dict(os.environ)
-        env.update({k: _expand(v, project_dir) for k, v in self.envs.items()})
-        return env
+        return {**os.environ, **self.variables(project_dir)}
 
     def to_process(self, project_dir: str) -> "ProcessSpec":
         """Translate the configuration into an argv/cwd/env triple for supported types."""
@@ -224,6 +228,7 @@ SHELL_FACTORY = "Shell Script"
 PYTHON_FACTORY = "Python"
 GDB_FACTORY = "GDB"
 XDEBUG_FACTORY = "XDebug"
+TESTS_FACTORY = "Unit tests"
 RUN_SUFFIX = ".run.xml"
 DEFAULT_WORKING_DIRECTORY = "$PROJECT_DIR$"
 DEFAULT_GDB = "gdb"      # the debugger of a GDB configuration that names none
@@ -240,6 +245,7 @@ class Field:
     placeholder: str = ""   # what applies while the field is empty
     required: bool = False
     port: bool = False      # a TCP port: a number from 0 to 65535
+    choices: Tuple[str, ...] = ()  # the values to choose from, when it is a choice and not a text
 
 
 @dataclass(frozen=True)
@@ -296,7 +302,18 @@ XDEBUG = Kind(
      Field("PORT", "Port", placeholder="0", port=True,
            hint="The port XDebug connects to. Empty or 0 is a free port: the script is told which")))
 
-KINDS: Tuple[Kind, ...] = (SHELL, PYTHON, GDB, XDEBUG)
+TESTS = Kind(
+    "tests", "Unit tests", TESTS_TYPE, TESTS_FACTORY, "",
+    "Runs the unit tests of the working folder with the runner, and shows the results in the Tests tab. It is run only: "
+    "debug a PHPUnit run with a PHP script configuration whose script is vendor/bin/phpunit.",
+    (Field("RUNNER", "Runner", required=True, choices=RUNNER_NAMES,
+           hint="The runner of the unit tests. The working folder is searched for its tests, as the Tests tab does"),
+     Field("PARAMETERS", "Arguments",
+           hint="Added to the command of the runner: --filter NAME (PHPUnit), -k NAME (pytest, unittest), "
+                "--test-name-pattern NAME (Node test), -run NAME (go test), NAME (cargo test), -Dtest=NAME (Maven), "
+                "--tests NAME (Gradle)")))
+
+KINDS: Tuple[Kind, ...] = (SHELL, PYTHON, GDB, XDEBUG, TESTS)
 
 
 def kind_of(config: RunConfiguration) -> Optional[Kind]:

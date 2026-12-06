@@ -347,7 +347,8 @@ project folder in each of the paths and arguments.
   apply to the inspections as they do to the editor.
 - **Run configurations** (Run > Edit Run Configurations...): the dialog makes and edits the configurations of the project in
   `.run/<name>.run.xml`. The **type** of a new configuration is its debugger, chosen in the list of types: *Shell script (no
-  debugger)*, *Python script (no debugger)*, *Native program (GDB)* and *PHP script (XDebug)*; each type has the fields of its
+  debugger)*, *Python script (no debugger)*, *Native program (GDB)*, *PHP script (XDebug)* and *Unit tests (no debugger)* (see
+  Unit tests); each type has the fields of its
   own besides the working folder and the environment (one `KEY=VALUE` per line). A shell script's command is its script text and
   its arguments are the positional parameters: write `"$@"` in the command to pass them on. A native program has its program,
   arguments and the debugger to start (`gdb` or another, e.g. `gdb-multiarch`); a PHP script has its script, arguments, PHP and
@@ -793,6 +794,19 @@ runner, and Stop selected or Stop all ends a run. PHPUnit (`phpunit.xml` or `ven
 for `*.test.js` and `*.spec.js` files), Go (`go test -json` for `go.mod` projects), Rust (`cargo test` for `Cargo.toml`
 projects) and Java (Maven or Gradle, reading their JUnit reports). A runner whose command is not installed is listed with
 the reason. Stopping a runner ends its process group; a double click on a test opens its file at its line.
+
+**Run configurations of unit tests** (type *Unit tests* in Run > Edit Run Configurations..., `OgmkdevTestsConfigurationType`,
+options `RUNNER`, `PARAMETERS`, `WORKING_DIRECTORY` and its variables): a configuration names one of the runners above
+(chosen from a list), the arguments that are added to its command, the folder whose tests it runs, and the variables the tests
+get. Run in the Run tab (or Run selected on its row) runs the runners that the working folder has of that kind, with the
+arguments, in the Tests tab: its row is named for the configuration, beside the rows of the runners of the folder, which Run all
+runs and a configuration is not part of. Each is a service of its own (`tests:NAME`), and Stop in the Run tab ends it. The
+arguments are those of the runner: `--filter NAME` (PHPUnit), `-k NAME` (pytest, and unittest, which accepts `-k` any number of
+times: a part of the test id, or a pattern with `*`), `--test-name-pattern NAME` (Node test), `-run NAME` (go test), `NAME`
+(cargo test), `-Dtest=NAME` (Maven), `--tests NAME` (Gradle); for the runners that end in files (Node test, CasperJS) they go
+before the files. A configuration is run only, since the Tests tab is where its results are; to debug PHPUnit with XDebug, make
+a PHP script configuration whose script is `vendor/bin/phpunit`. A configuration whose folder has no tests of its runner says so
+when it is saved and when it is run.
 
 System packages: `python3-gi`, `python3-gi-cairo` (`python3-gobject-cairo` on openSUSE),
 `gir1.2-gtk-4.0`; the icons are our own (no icon theme of the system is needed). The integration tests use `gdb`, `gcc`, and

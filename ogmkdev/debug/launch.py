@@ -50,7 +50,7 @@ def engine(config: RunConfiguration, project_dir: str) -> Union[Engine, Failure]
     if config.type == XDEBUG_TYPE:
         return xdebug_engine(config, project_dir)
     kind = kind_of(config)
-    what = f"a {kind.title.lower()} cannot be debugged: it is run only" if kind is not None \
+    what = f"{kind.title} configurations cannot be debugged: they are run only" if kind is not None \
         else f"the type {config.type} cannot be debugged"
     return failed(f"{config.name}: {what}. A native program is debugged with GDB and a PHP script with XDebug: "
                   f"make one in Run > Edit Run Configurations...")

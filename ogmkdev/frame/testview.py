@@ -14,6 +14,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from .. import testing  # noqa: E402
+from ..outcome import Failure  # noqa: E402
 from .panels import _scrolled  # noqa: E402
 
 COL_LABEL, COL_STATUS, COL_SECONDS, COL_WHERE, COL_LINE, COL_COLOUR, COL_COLOURED, COL_OBJECT = range(8)
@@ -61,6 +62,28 @@ class TestsMixin:
         self._list_runners(runners)
         started = sum(self._start_runner(runner) for runner in runners)
         self.set_status(f"running {started} test runner(s)" if started else "the test runners already run")
+
+    def run_tests_configuration(self, config) -> bool:
+        """Runs the unit tests of a run configuration: its runners get their rows in the Tests tab, beside those of the
+        folder, and each runs as a service of its own. False, with the reason on the status line, when none can start."""
+        runners = testing.configured_runners(config, self.folder)
+        if isinstance(runners, Failure):
+            self.set_status(str(runners))
+            return False
+        self.show_tests()
+        self._list_runners(runners, replace=False)
+        if not sum(self._start_runner(runner) for runner in runners):
+            self.set_status(f"{config.name} already runs")
+            return False
+        self.set_status(f"running {config.name}")
+        return True
+
+    def _configured_runs(self) -> list:
+        """The runners of configurations that run now."""
+        if not hasattr(self, "tests_store"):
+            return []
+        services = self._tests_services()
+        return [runner for runner in self._listed_runners() if runner.configured and services.busy(runner)]
 
     def run_selected_test_runner(self) -> None:
         """Runs the runner of the selected row (a selected test belongs to its runner) as a service of its own."""
@@ -149,13 +172,14 @@ class TestsMixin:
             iterator = self.tests_store.iter_next(iterator)
         return None
 
-    def _list_runners(self, runners) -> None:
-        """One row for each runner of the folder: the rows of runners that are gone go, and the rows that are left keep
-        their results until the runner runs again."""
-        self._adopt_runners(runners)  # each runner is a service of the Services tab
+    def _list_runners(self, runners, replace: bool = True) -> None:
+        """One row for each runner: the rows of runners of the folder that are gone go, and the rows that are left keep their
+        results until the runner runs again. The rows of the runners of configurations stay (a configuration is run on its
+        own); ``replace`` false takes nothing away."""
+        self._adopt_runners(runners, replace)  # each runner is a service of the Services tab
         wanted = {testing.RunnerServices.key(runner) for runner in runners}
-        for runner in self._listed_runners():
-            if testing.RunnerServices.key(runner) not in wanted:
+        for runner in self._listed_runners() if replace else ():
+            if testing.RunnerServices.key(runner) not in wanted and not runner.configured:
                 self.tests_store.remove(self._runner_iter(runner))
         for runner in runners:
             if self._runner_iter(runner) is None:

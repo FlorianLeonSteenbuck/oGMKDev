@@ -93,6 +93,9 @@ class TabsMixin:
         if config.type in (runconfig.GDB_TYPE, runconfig.XDEBUG_TYPE):
             self.start_debugging(config)
             return
+        if config.type == runconfig.TESTS_TYPE:
+            self.run_tests_configuration(config)
+            return
         if self._service_running():
             self.set_status("a process is still running (Run > Stop Process)")
             return
@@ -122,13 +125,18 @@ class TabsMixin:
         GLib.idle_add(self.set_status, f"process exited with code {code}")
 
     def stop_process(self) -> None:
-        """Run > Stop Process: ends the background service the Run tab started, with every process of it."""
+        """Run > Stop Process: ends the background service the Run tab started, with every process of it, or else the unit
+        tests that a configuration started."""
         if self._debugger is not None:
             self.stop_debugging()
             return
         if self._service_running():
             ended = processes.terminate_group(self._process.pid)
             self.set_status("process terminated" if ended else "the process did not end")
+        elif self._configured_runs():
+            for runner in self._configured_runs():
+                self._stop_runner(runner)
+            self.set_status("test run stopped")
         else:
             self.set_status("no process is running")
 

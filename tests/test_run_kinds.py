@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from ogmkdev import runconfig as RC
+from ogmkdev import testing
 from ogmkdev.jetbrains import RUNNABLE_TYPES
 from ogmkdev.outcome import Failure
 
@@ -22,7 +23,7 @@ class KindsTests(unittest.TestCase):
     def test_the_type_of_a_new_configuration_names_its_debugger(self):
         self.assertEqual([kind.label for kind in RC.KINDS],
                          ["Shell script (no debugger)", "Python script (no debugger)", "Native program (GDB)",
-                          "PHP script (XDebug)"])
+                          "PHP script (XDebug)", "Unit tests (no debugger)"])
         self.assertEqual({kind.key for kind in RC.KINDS if kind.debuggable}, {"gdb", "xdebug"})
 
     def test_a_kind_has_each_option_once_and_asks_for_the_first_of_them(self):
@@ -63,6 +64,17 @@ class FormTests(unittest.TestCase):
                                           "INTERPRETER": "php8.3", "PORT": "9003",
                                           "WORKING_DIRECTORY": RC.DEFAULT_WORKING_DIRECTORY})
 
+    def test_unit_tests_name_a_runner_from_the_runners_there_are(self):
+        config = RC.configuration(RC.TESTS, "unit", {"RUNNER": "pytest", "PARAMETERS": "-k fast"},
+                                  "$PROJECT_DIR$/backend", {"DB": "test"})
+        self.assertEqual((config.type, config.factory), (RC.TESTS_TYPE, RC.TESTS_FACTORY))
+        self.assertEqual(config.options, {"RUNNER": "pytest", "PARAMETERS": "-k fast",
+                                          "WORKING_DIRECTORY": "$PROJECT_DIR$/backend"})
+        runner = RC.TESTS.fields[0]
+        self.assertEqual(runner.choices, testing.RUNNER_NAMES)
+        self.assertIn("PHPUnit", runner.choices)
+        self.assertEqual(RC.configuration(RC.TESTS, "x", {}).__class__, Failure)
+
     def test_a_line_that_is_empty_is_not_written_and_is_taken_out_when_it_was_there(self):
         config = RC.configuration(RC.GDB, "app", {"PROGRAM": "app", "DEBUGGER": "", "ARGUMENTS": "  "})
         self.assertEqual(config.options, {"PROGRAM": "app", "WORKING_DIRECTORY": RC.DEFAULT_WORKING_DIRECTORY})
@@ -73,7 +85,8 @@ class FormTests(unittest.TestCase):
 
     def test_a_required_line_that_is_empty_says_which(self):
         for kind, text in ((RC.SHELL, "The command is empty."), (RC.PYTHON, "The script is empty."),
-                           (RC.GDB, "The program is empty."), (RC.XDEBUG, "The script is empty.")):
+                           (RC.GDB, "The program is empty."), (RC.XDEBUG, "The script is empty."),
+                           (RC.TESTS, "The runner is empty.")):
             refused = RC.configuration(kind, "x", {})
             self.assertIsInstance(refused, Failure, kind.key)
             self.assertEqual(str(refused), text)
@@ -100,7 +113,8 @@ class FormTests(unittest.TestCase):
         forms = {"shell": {"SCRIPT_TEXT": "make test", "PARAMETERS": "-j4"},
                  "python": {"SCRIPT_NAME": "main.py", "SDK_HOME": "python3"},
                  "gdb": {"PROGRAM": "build/app", "ARGUMENTS": "-x", "DEBUGGER": "gdb"},
-                 "xdebug": {"SCRIPT_NAME": "run.php", "PORT": "0", "INTERPRETER": "php"}}
+                 "xdebug": {"SCRIPT_NAME": "run.php", "PORT": "0", "INTERPRETER": "php"},
+                 "tests": {"RUNNER": "pytest", "PARAMETERS": "-k slow"}}
         with tempfile.TemporaryDirectory() as project:
             for kind in RC.KINDS:
                 config = RC.configuration(kind, kind.key, forms[kind.key], envs={"A": "1"})
@@ -110,7 +124,7 @@ class FormTests(unittest.TestCase):
                 self.assertIs(RC.kind_of(loaded), kind)
                 self.assertEqual(loaded.options, config.options)
                 self.assertEqual(loaded.envs, {"A": "1"})
-            self.assertEqual([found.name for found in RC.discover(project)], ["gdb", "python", "shell", "xdebug"])
+            self.assertEqual([found.name for found in RC.discover(project)], ["gdb", "python", "shell", "tests", "xdebug"])
 
 
 class ProcessTests(unittest.TestCase):

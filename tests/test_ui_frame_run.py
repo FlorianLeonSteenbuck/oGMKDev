@@ -115,7 +115,7 @@ class RunConfigurationDialogTests(unittest.TestCase):
         model = dialog.kind_choice.get_model()
         self.assertEqual([model.get_string(number) for number in range(model.get_n_items())],
                          ["Shell script (no debugger)", "Python script (no debugger)", "Native program (GDB)",
-                          "PHP script (XDebug)"])
+                          "PHP script (XDebug)", "Unit tests (no debugger)"])
         self.assertEqual(dialog.kind().key, "shell")
         self.assertTrue(dialog.kind_choice.get_sensitive())
 
@@ -205,6 +205,45 @@ class RunConfigurationDialogTests(unittest.TestCase):
         dialog.new_configuration("shell")
         self.assertEqual(dialog.kind().key, "shell")
 
+    def test_unit_tests_are_made_with_a_runner_chosen_from_the_list(self):
+        from ogmkdev import testing
+
+        dialog = self.open_dialog()
+        dialog.choose("tests")
+        runner = dialog.field("RUNNER")
+        model = runner.get_model()
+        self.assertEqual([model.get_string(number) for number in range(model.get_n_items())], list(testing.RUNNER_NAMES))
+        self.assertEqual(runner.get_text(), "PHPUnit")  # a choice is always one of the choices
+        dialog.name.set_text("fast")
+        runner.set_text("pytest")
+        dialog.field("PARAMETERS").set_text("-k fast")
+        dialog.folder.set_text("$PROJECT_DIR$/backend")
+        dialog.environment.get_buffer().set_text("DB=test")
+        dialog.save()
+        config = self.saved_file("fast")
+        self.assertEqual((config.type, config.factory), (runconfig.TESTS_TYPE, runconfig.TESTS_FACTORY))
+        self.assertEqual(config.options, {"RUNNER": "pytest", "PARAMETERS": "-k fast",
+                                          "WORKING_DIRECTORY": "$PROJECT_DIR$/backend"})
+        self.assertEqual(config.envs, {"DB": "test"})
+        self.assertEqual(dialog.kind().key, "tests")  # shown again as it was made
+        self.assertEqual(dialog.field("RUNNER").get_text(), "pytest")
+        self.assertFalse(dialog.kind_choice.get_sensitive())
+        self.assertIn("It does not run now", dialog.message.get_text())  # the working folder does not exist yet
+
+    def test_a_runner_that_is_not_in_the_list_is_kept_as_it_was_written(self):
+        written = runconfig.parse('<configuration name="odd" type="OgmkdevTestsConfigurationType" factoryName="Unit tests">'
+                                  '<option name="RUNNER" value="Zed test" /></configuration>')
+        runconfig.save(written, runconfig.configuration_path(self.project, "odd"))
+        dialog = self.open_dialog()
+        dialog.list.select_row(dialog.list.get_row_at_index(0))
+        self.assertEqual(dialog.field("RUNNER").get_text(), "Zed test")
+        dialog.save()
+        self.assertEqual(self.saved_file("odd").option("RUNNER"), "Zed test")
+        dialog.new_configuration("tests")  # the next one has the runners there are, and not the one before
+        self.assertEqual(dialog.field("RUNNER").get_text(), "PHPUnit")
+        model = dialog.field("RUNNER").get_model()
+        self.assertNotIn("Zed test", [model.get_string(number) for number in range(model.get_n_items())])
+
     def test_a_debugger_that_is_not_installed_is_said_when_the_configuration_is_saved(self):
         dialog = self.open_dialog()
         dialog.choose("gdb")
@@ -245,7 +284,7 @@ class RunMenuTests(FrameTestCase):
             button = button.get_next_sibling()
         self.assertEqual(labels, ["Run", "Debug", "Stop", "Refresh"])
         frame.debug_selected()
-        self.assertIn("a shell script cannot be debugged", frame.status.get_text())
+        self.assertIn("Shell script configurations cannot be debugged", frame.status.get_text())
         self.assertIn("Run > Edit Run Configurations", frame.status.get_text())
         self.assertIsNone(frame._debugger)
 

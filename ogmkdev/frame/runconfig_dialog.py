@@ -1,6 +1,6 @@
 """The Run Configurations dialog: the run and debug configurations of the project, made and edited. The type of a new
-configuration says what debugs it: a shell script or a Python script is run only, a native program is debugged with GDB and
-a PHP script with XDebug (the kinds of ogmkdev.runconfig). Each kind has the fields of its own, and every kind has a working
+configuration says what debugs it: a shell script, a Python script and unit tests are run only, a native program is debugged
+with GDB and a PHP script with XDebug (the kinds of ogmkdev.runconfig). Each kind has the fields of its own, and every kind has a working
 folder and environment variables. The configurations are saved in the project's .run folder. A configuration keeps its name
 and its type when it is edited, because the name is its file name; one of a type that is not listed here is shown, and edited
 in its own file.
@@ -18,11 +18,38 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
-from .. import runconfig  # noqa: E402
+from .. import runconfig, testing  # noqa: E402
 from ..debug import launch  # noqa: E402
 from ..outcome import Failure  # noqa: E402
 
 DIM_CSS = "dim-label"
+
+
+class Choice(Gtk.DropDown):
+    """A line of the form that is a choice: a drop-down that is used as an entry is, its text is the chosen one. A text that is
+    not among the choices (a configuration written by hand) is shown as one more, for as long as it is the one shown."""
+
+    def __init__(self, choices) -> None:
+        super().__init__(model=Gtk.StringList.new(list(choices)), hexpand=True)
+        self._choices = list(choices)
+
+    def get_text(self) -> str:
+        item = self.get_selected_item()
+        return item.get_string() if item is not None else ""
+
+    def set_text(self, text: str) -> None:
+        model = self.get_model()
+        while model.get_n_items() > len(self._choices):  # the text of the configuration shown before
+            model.remove(model.get_n_items() - 1)
+        if text and text not in self._choices:
+            model.append(text)
+        self.set_selected(self._choices.index(text) if text in self._choices else (model.get_n_items() - 1 if text else 0))
+
+    def set_editable(self, editable: bool) -> None:
+        self.set_sensitive(editable)
+
+    def set_placeholder_text(self, _text: str) -> None:  # a choice is always one of the choices
+        pass
 
 
 class RunConfigurationDialog(Gtk.Window):
@@ -54,7 +81,7 @@ class RunConfigurationDialog(Gtk.Window):
         self.kind_choice.connect("notify::selected", lambda *_: self._kind_chosen())
         self.about = Gtk.Label(xalign=0, wrap=True)
         self.about.add_css_class(DIM_CSS)
-        self.fields: Dict[str, Dict[str, Gtk.Entry]] = {}  # the entries of each kind: kind key, then option
+        self.fields: Dict[str, Dict[str, Gtk.Widget]] = {}  # the entries of each kind: kind key, then option
         self.pages = Gtk.Stack(vhomogeneous=False)  # the fields of the chosen kind
         for kind in runconfig.KINDS:
             self.pages.add_named(self._page(kind), kind.key)
@@ -115,9 +142,9 @@ class RunConfigurationDialog(Gtk.Window):
     def _page(self, kind: runconfig.Kind) -> Gtk.Grid:
         """The lines of one kind: a label and an entry for each of its fields."""
         grid = Gtk.Grid(column_spacing=8, row_spacing=6)
-        entries: Dict[str, Gtk.Entry] = {}
+        entries: Dict[str, Gtk.Widget] = {}
         for row, line in enumerate(kind.fields):
-            entry = Gtk.Entry(hexpand=True)
+            entry = Choice(line.choices) if line.choices else Gtk.Entry(hexpand=True)
             if line.placeholder:
                 entry.set_placeholder_text(line.placeholder)
             if line.hint:
@@ -140,8 +167,8 @@ class RunConfigurationDialog(Gtk.Window):
         self.kind_choice.set_selected(next(number for number, kind in enumerate(runconfig.KINDS) if kind.key == key))
         self._kind_chosen()
 
-    def field(self, option: str) -> Gtk.Entry:
-        """The entry of an option in the form of the chosen kind."""
+    def field(self, option: str) -> Gtk.Widget:
+        """The entry of an option in the form of the chosen kind: an entry, or a Choice for a line that is a choice."""
         return self.fields[self.kind().key][option]
 
     def _kind_chosen(self) -> None:
@@ -283,5 +310,8 @@ class RunConfigurationDialog(Gtk.Window):
         arguments = (config.option("PARAMETERS") or "").strip()
         if kind.type == runconfig.SHELL_TYPE and arguments and not runconfig.reads_arguments(config.option("SCRIPT_TEXT", "")):
             return " The command does not read the arguments ($@, $1, ...), so they are not passed on."
+        if kind.type == runconfig.TESTS_TYPE:
+            runners = testing.configured_runners(config, self.project_dir)
+            return f" It does not run now: {runners}." if isinstance(runners, Failure) else ""
         missing = launch.missing_debugger(config, self.project_dir)
         return f" It cannot be debugged on this computer: {missing}." if missing else ""

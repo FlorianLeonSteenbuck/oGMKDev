@@ -13,7 +13,8 @@ from typing import List, Union
 from . import runconfig
 from .outcome import Failure, failed
 
-RUNNABLE_TYPES = (runconfig.PYTHON_TYPE, runconfig.SHELL_TYPE, runconfig.GDB_TYPE, runconfig.XDEBUG_TYPE)
+RUNNABLE_TYPES = (runconfig.PYTHON_TYPE, runconfig.SHELL_TYPE, runconfig.GDB_TYPE, runconfig.XDEBUG_TYPE,
+                  runconfig.TESTS_TYPE)
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ import sys
 import unittest
 
 from ogmkdev import testing
-from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase, pump_until
+from tests.frame_support import GTK_AVAILABLE, SKIP_REASON, FrameTestCase, pump_until, write
 
 
 def case_rows(frame):
@@ -88,6 +88,95 @@ class TestsTabTests(FrameTestCase):
         self.assertIsNotNone(case_row)
         frame.tests_view.get_selection().select_iter(case_row)  # a test row, not the runner row
         self.assertEqual("quick", frame._selected_runner().name)
+
+
+CALC_TESTS = ("import time\nimport unittest\n\n"
+              "class CalcTest(unittest.TestCase):\n"
+              "    def test_adds(self):\n        self.assertEqual(2, 1 + 1)\n"
+              "    def test_divides(self):\n        self.assertEqual(3, 1 + 1)\n"
+              "    def test_slow(self):\n        time.sleep(60)\n")
+
+
+@unittest.skipUnless(GTK_AVAILABLE, SKIP_REASON)
+class TestsConfigurationTests(FrameTestCase):
+    """A run configuration of unit tests: Run in the Run tab runs its runner, with its arguments, in the Tests tab."""
+
+    def make(self, frame, name, runner="unittest", arguments="", folder="$PROJECT_DIR$"):
+        dialog = frame.edit_run_configurations()
+        self.addCleanup(dialog.destroy)
+        dialog.choose("tests")
+        dialog.name.set_text(name)
+        dialog.field("RUNNER").set_text(runner)
+        dialog.field("PARAMETERS").set_text(arguments)
+        dialog.folder.set_text(folder)
+        dialog.save()  # the Run tab lists it and selects it
+        dialog.destroy()
+
+    def test_a_configuration_runs_its_tests_with_its_arguments_in_the_tests_tab(self):
+        write(self.folder, "tests/test_calc.py", CALC_TESTS)
+        frame = self.frame()
+        self.make(frame, "adds only", arguments="-k adds")
+        frame.run_selected()
+        self.assertTrue(pump_until(lambda: frame.status.get_text().startswith("tests finished"), timeout=60),
+                        frame.status.get_text())
+        self.assertEqual(["adds only"], [row[0] for row in frame.tests_store])
+        self.assertEqual("1 pass", frame.tests_store[0][1])
+        self.assertEqual([("test_adds", "pass")], case_rows(frame))
+        self.assertIn("tests:adds only", frame.manage.services.names())  # a service of its own, like the runners of the folder
+
+    def test_run_all_leaves_the_configuration_alone_and_keeps_its_row(self):
+        write(self.folder, "tests/test_calc.py", CALC_TESTS.replace("time.sleep(60)", "pass"))
+        frame = self.frame()
+        self.make(frame, "divides only", arguments="-k divides")
+        frame.run_selected()
+        self.assertTrue(pump_until(lambda: frame.status.get_text().startswith("tests finished"), timeout=60))
+        self.assertEqual("1 fail", frame.tests_store[0][1])
+        frame.run_tests()
+        self.assertTrue(pump_until(lambda: not frame._tests_services().running(), timeout=60))
+        self.assertEqual(["divides only", "unittest"], sorted(row[0] for row in frame.tests_store))
+        by_name = {row[0]: row[1] for row in frame.tests_store}
+        self.assertEqual("1 fail", by_name["divides only"])  # the run of everything did not run it again
+        self.assertEqual("2 pass, 1 fail", by_name["unittest"])
+
+    def test_stop_in_the_run_tab_ends_the_tests_of_a_configuration(self):
+        write(self.folder, "tests/test_calc.py", CALC_TESTS)
+        frame = self.frame()
+        self.make(frame, "slow", arguments="-k slow")
+        frame.run_selected()
+        runner = frame._configured_runs()[0]
+        self.assertTrue(frame._tests_services().busy(runner))
+        frame.stop_process()
+        self.assertTrue(pump_until(lambda: not frame._tests_services().busy(runner), timeout=20))
+        self.assertEqual("stopped", frame.tests_store[frame._runner_iter(runner)][1])
+        self.assertEqual("test run stopped", frame.status.get_text())
+        self.assertEqual([], frame._configured_runs())
+
+    def test_a_configuration_without_tests_of_its_runner_says_so_and_starts_nothing(self):
+        write(self.folder, "tests/test_calc.py", CALC_TESTS)
+        frame = self.frame()
+        self.make(frame, "php", runner="PHPUnit")
+        frame.run_selected()
+        self.assertIn("has no PHPUnit tests", frame.status.get_text())
+        self.assertFalse(hasattr(frame, "tests_store") and len(frame.tests_store))
+        with self.assertRaises(RuntimeError) as raised:  # the Services tab starts it, and is told why it did not start
+            frame._start_run_service("php")
+        self.assertIn("has no PHPUnit tests", str(raised.exception))
+
+    def test_a_configuration_is_started_as_a_service_from_the_services_tab(self):
+        write(self.folder, "tests/test_calc.py", CALC_TESTS)
+        frame = self.frame()
+        self.make(frame, "adds only", arguments="-k adds")
+        frame._start_run_service("adds only")
+        self.assertTrue(pump_until(lambda: frame.status.get_text().startswith("tests finished"), timeout=60))
+        self.assertEqual("1 pass", frame.tests_store[0][1])
+
+    def test_a_configuration_cannot_be_debugged(self):
+        write(self.folder, "tests/test_calc.py", CALC_TESTS)
+        frame = self.frame()
+        self.make(frame, "adds only", arguments="-k adds")
+        frame.debug_selected()
+        self.assertIn("Unit tests configurations cannot be debugged", frame.status.get_text())
+        self.assertIsNone(frame._debugger)
 
 
 if __name__ == "__main__":

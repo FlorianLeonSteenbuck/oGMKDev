@@ -155,7 +155,7 @@ class EngineTests(EngineTestCase):
         shell = RC.shell_configuration("tests", "make test")
         refused = launch.engine(shell, self.project)
         self.assertIsInstance(refused, Failure)
-        self.assertIn("a shell script cannot be debugged: it is run only", str(refused))
+        self.assertIn("Shell script configurations cannot be debugged: they are run only", str(refused))
         self.assertIn("GDB", str(refused))
         self.assertIn("XDebug", str(refused))
         other = launch.engine(RC.RunConfiguration(name="x", type="PhpLocalRunConfigurationType", factory=""), self.project)
