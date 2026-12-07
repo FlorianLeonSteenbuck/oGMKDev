@@ -133,13 +133,18 @@ class NavigationMixin:
         self.open_file(path, line, column)
 
     def open_beside(self, path: str, line: int = 0, column: int = 0) -> None:
-        """Opens a place in the pane next to the one in use (the editor area is split to the right when it has one pane)."""
+        """Opens a place in the pane next to the one in use (the editor area is split to the right when it has one pane). The place is
+        shown in that pane also when its file is open in the pane in use or in another one: a second editor shows the file there,
+        and the one the place was left from stays as it was. What no editor shows (a folder, an image: the Preview page has it) makes
+        no pane, and a pane that was made for a file that could not be opened goes again."""
         area = self.area
-        if len(area.panes) < 2:
-            area.split_right()
-        else:
-            area.active = area.panes[(area.panes.index(area.active) + 1) % len(area.panes)]
-        self.open_file(path, line, column)
+        if not self.opens_in_an_editor(path):
+            self.open_file(path, line, column)
+            return
+        made = len(area.panes) < 2
+        pane = area.beside()
+        if not self.open_file(path, line, column, pane=pane) and made:
+            area.close_pane(pane)
 
     def find_usages_of(self, name: str) -> None:
         self._usages_of(name)

@@ -3,6 +3,7 @@ tab is one Howl editor (see howl.py). A file that is already open is shown in it
 
 from __future__ import annotations
 
+import itertools
 import os
 from typing import Dict, List, Optional
 
@@ -15,6 +16,7 @@ from .. import langcolors  # noqa: E402
 
 TAB_CLASS = "ogmkdev-tab"                 # the box that is the tab of a file: its name and its close button
 PANE_CLASS = "ogmkdev-editor-pane"        # a pane of the editor area: its tabs are the ones of files, and are striped by language
+_AREAS = itertools.count(1)               # one number for every editor area: the tabs of a window are not dropped into another window
 
 
 class Slot(Gtk.Box):
@@ -50,6 +52,9 @@ class EditorArea:
         self.tabs: Dict[Gtk.Widget, Gtk.Box] = {}          # Howl page widget -> its tab (the box that has the name and the close button)
         self.languages: Dict[Gtk.Widget, str] = {}         # Howl page widget -> the key of the language its tab is striped with
         self.active: Optional[Gtk.Notebook] = None
+        self.group = f"ogmkdev-editors-{next(_AREAS)}"     # the panes of this area: tabs are dragged between these panes only
+        self._moving: Optional[Gtk.Widget] = None          # the page that moves from one pane to another (it is not closed)
+        self._closing: Optional[Gtk.Widget] = None         # the page that is closed (its tab goes for good)
         self.slots: Dict[Gtk.Notebook, Slot] = {}
         first = self._new_pane()
         self.root.set_content(first)
@@ -62,12 +67,20 @@ class EditorArea:
         notebook = Gtk.Notebook()
         notebook.add_css_class(PANE_CLASS)
         notebook.set_scrollable(True)
-        notebook.set_group_name("ogmkdev-editors")
+        notebook.set_group_name(self.group)
         notebook.connect("page-removed", self._on_page_removed)
         notebook.connect("switch-page", self._on_switch_page)
+        # The pane that a press (any button) or the keyboard focus comes to is the one in use. The press is looked at before the
+        # editor in the pane gets it: an editor that takes the press for itself (a Howl editor does) would keep a gesture of the
+        # pane from ever seeing it, and a right click in a pane that is not the active one would open things beside the wrong pane.
         click = Gtk.GestureClick()
+        click.set_button(0)  # any button: a gesture listens to the primary one only unless it is told otherwise
+        click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         click.connect("pressed", lambda *_: self._activate(notebook))
         notebook.add_controller(click)
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda *_: self._activate(notebook))
+        notebook.add_controller(focus)
         self.panes.append(notebook)
         return notebook
 
@@ -96,6 +109,8 @@ class EditorArea:
         slot.set_content(paned)
         # the new split starts halfway (the size is only known once the window is laid out)
         def halve(orientation=orientation, paned=paned):
+            if paned.get_parent() is None:  # the split was undone before it was laid out
+                return False
             size = paned.get_allocated_height() if orientation == Gtk.Orientation.VERTICAL \
                 else paned.get_allocated_width()
             if size > 0:
@@ -127,11 +142,23 @@ class EditorArea:
                 self.active = pane
                 self.split_down()
 
+    def beside(self) -> Gtk.Notebook:
+        """The pane next to the one in use: the pane that the area is split into when it has one pane (it is the active one then),
+        else the next pane of the area (the first comes after the last). It is not made the active one: ``open`` does that."""
+        if len(self.panes) < 2:
+            return self.split(Gtk.Orientation.HORIZONTAL)
+        return self.panes[(self.panes.index(self.active) + 1) % len(self.panes)]
+
     def close_active_pane(self) -> bool:
-        """Closes the active pane (its tabs go with it) when more than one pane is open."""
-        if len(self.panes) <= 1:
+        """Closes the active pane (its tabs go to the neighbouring pane) when more than one pane is open."""
+        return self.close_pane(self.active)
+
+    def close_pane(self, pane: Gtk.Notebook) -> bool:
+        """Closes a pane when more than one pane is open. Its tabs move to the neighbouring pane, the one that takes its place, with
+        their editors: the files stay open, and a file that was shown in the pane can be opened again as the tab it is. The neighbour
+        is the pane in use then, and the keyboard goes to the editor that it shows."""
+        if len(self.panes) <= 1 or pane not in self.slots:
             return False
-        pane = self.active
         slot = self.slots.pop(pane)
         parent = slot.get_parent()
         self.panes.remove(pane)
@@ -139,6 +166,9 @@ class EditorArea:
         if pane_parent is None:
             return False
         sibling = pane_parent.get_start_child() if pane_parent.get_end_child() is slot else pane_parent.get_end_child()
+        neighbour = self._first_pane(sibling) or self.panes[0]
+        for page in [page for page in self.pages if pane.page_num(page) >= 0]:
+            self._move_page(page, pane, neighbour)
         grand = pane_parent.get_parent()
         pane_parent.set_start_child(None)
         pane_parent.set_end_child(None)
@@ -152,20 +182,61 @@ class EditorArea:
             keep.remove(content)
             grand_slot.set_content(content)
             self.slots = {pane_widget: (grand_slot if s is keep else s) for pane_widget, s in self.slots.items()}
-        self.active = self.panes[0]
+        self.active = neighbour
+        GLib.idle_add(self._focus_active)  # once the pane is gone: the focus was in it, and is nowhere until it is given again
         return True
+
+    def _first_pane(self, widget: Optional[Gtk.Widget]) -> Optional[Gtk.Notebook]:
+        """The first pane in a part of the layout (a slot, a split or a pane), None when it has none."""
+        if widget is None:
+            return None
+        if widget in self.panes:
+            return widget
+        if isinstance(widget, Slot):
+            return self._first_pane(widget.content)
+        if isinstance(widget, Gtk.Paned):
+            return self._first_pane(widget.get_start_child()) or self._first_pane(widget.get_end_child())
+        return None
+
+    def _move_page(self, page: Gtk.Widget, source: Gtk.Notebook, target: Gtk.Notebook) -> None:
+        """A tab moves to another pane as it is: the page, its editor and its name stay, only the pane changes. The pane that shows
+        a tab keeps showing it."""
+        tab = source.get_tab_label(page)
+        self._moving = page  # the page leaves the pane, the file is not closed
+        try:
+            source.detach_tab(page)
+        finally:
+            self._moving = None
+        target.append_page(page, tab)
+        target.set_tab_reorderable(page, True)
+        target.set_tab_detachable(page, True)
+
+    def _focus_active(self) -> bool:
+        page = self.current_page()
+        if page is not None:
+            self.frame.editors.focus(page)
+        return False
 
     # ------------------------------------------------------------- tabs
 
-    def open(self, path: Optional[str] = None) -> Optional[Gtk.Widget]:
-        """Shows ``path`` in its tab, or opens a new Howl editor for it in the active pane."""
+    def open(self, path: Optional[str] = None, pane: Optional[Gtk.Notebook] = None) -> Optional[Gtk.Widget]:
+        """Shows ``path`` in its tab, or opens a new Howl editor for it in the active pane. With a ``pane`` the file is shown in that
+        pane: in its tab there, or, when it has none, in a new one, also while the file is open in another pane (the editors of one
+        file show the one buffer, as the views of a Howl buffer do). The pane the file is shown in is the active one."""
         if path:
-            for page, known in self.pages.items():
-                if known == path:
-                    notebook = self._notebook_of(page)
+            for page, known in list(self.pages.items()):
+                if known != path:
+                    continue
+                notebook = self._notebook_of(page)
+                if notebook is None:  # a page that is in no pane any more is not a tab of the file
+                    self._forget(page)
+                    continue
+                if pane is None or notebook is pane:
                     notebook.set_current_page(notebook.page_num(page))
                     self.active = notebook
                     return page
+        if pane is not None:
+            self.active = pane
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.set_hexpand(True)
         page.set_vexpand(True)
@@ -188,6 +259,7 @@ class EditorArea:
         notebook = self.active
         notebook.append_page(page, tab)
         notebook.set_tab_reorderable(page, True)
+        notebook.set_tab_detachable(page, True)  # to another pane: they share the group of the panes
         notebook.set_current_page(notebook.page_num(page))
         self.pages[page] = path
         if path:
@@ -206,7 +278,11 @@ class EditorArea:
         if notebook is not None:
             # Howl releases the editor while its widgets are still in the page
             self.frame.editors.close(page)
-            notebook.remove_page(notebook.page_num(page))
+            self._closing = page
+            try:
+                notebook.remove_page(notebook.page_num(page))
+            finally:
+                self._closing = None
 
     def _on_switch_page(self, _notebook: Gtk.Notebook, page: Gtk.Widget, _index: int) -> None:
         """The editor of the tab that becomes current gets the keyboard focus, so Howl follows the tab. It is
@@ -217,14 +293,32 @@ class EditorArea:
         self.frame.editors.focus(page)
         return False
 
+    def _forget(self, page: Gtk.Widget) -> None:
+        """The page is no tab of a file any more."""
+        self.pages.pop(page, None)
+        self.labels.pop(page, None)
+        self.tabs.pop(page, None)
+        self.languages.pop(page, None)
+
     def _on_page_removed(self, notebook: Gtk.Notebook, child: Gtk.Widget, _index: int) -> None:
-        self.pages.pop(child, None)
-        self.labels.pop(child, None)
-        self.tabs.pop(child, None)
-        self.languages.pop(child, None)
-        if notebook.get_n_pages() == 0 and len(self.panes) > 1:
-            self.active = notebook
-            self.close_active_pane()
+        if child is self._moving:
+            return
+        if child is self._closing:
+            self._after_removal(notebook, child)
+        else:
+            # a tab that the user dragged to another pane leaves this one before it is added to that one: what it was is known once
+            # the drop is done (and a pane is not taken down in the middle of the drag that ends in it)
+            GLib.idle_add(self._after_removal, notebook, child)
+
+    def _after_removal(self, notebook: Gtk.Notebook, child: Gtk.Widget) -> bool:
+        """A page left a pane: it is a closed tab when it is in no pane, else a tab that was dragged to another one (GTK shows it
+        there, and the editor of the tab takes the keyboard as the tab of every page that is switched to does). A pane that has no tab
+        any more goes."""
+        if self._notebook_of(child) is None:
+            self._forget(child)
+        if notebook in self.panes and notebook.get_n_pages() == 0 and len(self.panes) > 1:
+            self.close_pane(notebook)
+        return False
 
     def rename(self, page: Gtk.Widget, path: str) -> None:
         """The editor of a page has a file now (Save As of a buffer that had none, or under another name): the page is the one of

@@ -687,25 +687,32 @@ class Frame(AnalysisMixin, DebugMixin, ToolsMixin, StructureMixin, PreviewMixin,
         self.set_status(f"{self.area.count()} editor(s)" + (f" · {path}" if path else ""))
         return True
 
-    def open_file(self, path: str, line: int = 0, column: int = 0) -> None:
-        """Shows a file in its tab (opened in a new Howl editor if needed) and moves to a line. An image is shown in
-        the Preview page instead: Howl edits text."""
+    def opens_in_an_editor(self, path: str) -> bool:
+        """Whether ``open_file`` shows a path in an editor of the editor area (a folder is not shown, an image is shown in the
+        Preview page)."""
+        return not os.path.isdir(path) and preview_kind(path) != "image"
+
+    def open_file(self, path: str, line: int = 0, column: int = 0, pane=None) -> bool:
+        """Shows a file in its tab (opened in a new Howl editor if needed) and moves to a line, in the pane that the tab is in; with
+        a ``pane`` (a notebook of the editor area) the file is shown in that pane (see ``EditorArea.open``). An image is shown in
+        the Preview page instead: Howl edits text. Whether an editor shows the file."""
         if os.path.isdir(path):
             self.set_status(f"{path} is a folder, not a file")
-            return
+            return False
         if preview_kind(path) == "image":
             self.preview_image(path)
             self.set_status(f"preview of {path}")
-            return
-        page = self.area.open(path)
+            return False
+        page = self.area.open(path, pane)
         if page is None:
             self.set_status(f"could not open {path}")
-            return
+            return False
         # the editor of the page takes the keyboard focus first: Howl opens the line in the editor that has the focus
         self.editors.focus(page)
         if line:
             self.editors.open(path, line, column)
         self.set_status(f"opened {path}")
+        return True
 
     def save_current(self) -> None:
         """Save: the file of the focused editor. A buffer without a file gets its name in the Save As dialog, and a file

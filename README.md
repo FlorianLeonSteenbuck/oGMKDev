@@ -653,10 +653,15 @@ its name and by the page it is on (*template* lists the templates of every langu
   a PHP file builds from `__DIR__`, a reference in an HTML, XML, SVG or CSS file (`href`, `src`, `url(...)`,
   `href="#id"`). The underline is a line in the colour of links, in the light and the
   dark palette (`flair.pointer-link` in the theme). Ctrl+click goes to it (several definitions are listed in the
-  Search panel), a middle click opens it in the pane beside (the editor area is split to the right when it has one
-  pane), and the right-click menu of the editor brings the entries of the thing under the mouse (open it beside, find
-  usages, copy the path) above its own. A reference to a file that is not there is not underlined, and a click says so on the status line.
-  Ctrl+click on a word that leads nowhere says "no definition of ..." there.
+  Search panel), a middle click opens it in the pane beside, and the right-click menu of the editor brings the entries of
+  the thing under the mouse (open it beside, find usages, copy the path) above its own. A reference to a file that is not there
+  is not underlined, and a click says so on the status line. Ctrl+click on a word that leads nowhere says "no definition of ..." there.
+  **Beside** is the pane after the one the mouse was in (the editor area is split to the right when it has one pane; after the last
+  pane comes the first). The place is shown there also when its file is open in the pane the mouse was in, or in another pane: a
+  second editor of the file shows it, on the one text (what is typed in one is in the other), and the editor it was left from stays
+  as it was; a file that the pane beside shows already is only brought to the front. A pane is the one in use as soon as a press with
+  any button is made in it or its editor has the keyboard. What no editor shows (a folder, an image: the Preview page has it) makes no
+  pane, and a pane that was made for a file that could not be opened goes again.
   What stays the editor's own, whatever is under the mouse: every Alt+click (an extra caret), Ctrl+Shift+click (an extra caret),
   Alt+Shift (a column), Ctrl+middle (a column), and the plain click while the column mode is on. The things are types
   with the methods `hover`, `dwell`, `click`, `ctrl_click`, `middle_click`, `double_click` and `context_menu`
@@ -788,8 +793,11 @@ the native part alone. The toolchain is not in the repository (see `native/READM
 ## Panes, local history and autosave
 
 - **Split the editor** (View menu): right, down, into four (2 x 2) or into six (2 x 3). Each pane has its
-  own tabs; tabs can be dragged from one pane to another. Closing a pane (Ctrl+Alt+W or its close button)
-  moves its tabs to the neighbouring pane.
+  own tabs; tabs can be dragged from one pane to another: a tab dropped on the tab bar of another pane is shown there, with its
+  editor and the text in it that is not saved, and that pane is the one in use; a pane that has lost its last tab is closed. (The
+  tabs of a window are not dropped into another window. A tab that is let go of anywhere else stays where it was.) Closing a pane
+  (Ctrl+Alt+W or its close button) moves its tabs to the neighbouring pane, the one that takes its place: the files stay open, that
+  pane is the one in use, and the keyboard is in the editor it shows.
 - **Local history**: opening a file and every save keep a snapshot in `$XDG_DATA_HOME/ogmkdev/history`,
   outside the project. The History panel lists the revisions, shows the diff against the current text (or
   the patch set of a selection), reverts to a selected revision, and extracts a patch set (`.patch` file) from

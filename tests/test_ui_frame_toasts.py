@@ -332,12 +332,22 @@ class ToastTests(FrameTestCase):
         self.assertFalse(frame.toasts.visible)
 
     def test_open_beside_opens_it_in_the_pane_next_to_this_one(self):
+        """Cart.php is open in a tab of the pane the mouse rests in: the declaration is shown in the new pane all the same, and that pane
+        is not left empty (more of it in test_ui_frame_beside.py)."""
         frame = self.open()
         self.assertEqual(1, len(frame.area.panes))
         self.rest_on(frame, self.use, 5, "Cart", 2, whole=True)
         self.click_on(frame, self.button(frame, label="Open Beside"))
         self.assertTrue(pump_until(lambda: len(frame.area.panes) == 2, timeout=8), "the editor area is split")
         self.assertFalse(frame.toasts.visible)
+
+        def shown(index):
+            pane = frame.area.panes[index]
+            return frame.area.pages.get(pane.get_nth_page(pane.get_current_page())) if pane.get_n_pages() else None
+
+        self.assertTrue(pump_until(lambda: shown(1) == self.cart, timeout=8), f"the new pane shows {shown(1)}, not the declaration")
+        self.assertEqual(self.use, shown(0), "and the pane the toast was in shows what it showed")
+        self.assertEqual(1, frame.area.panes[1].get_n_pages())
 
     def test_find_usages_asks_for_the_usages_of_the_word(self):
         frame = self.open()
