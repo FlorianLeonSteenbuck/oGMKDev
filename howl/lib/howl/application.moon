@@ -268,11 +268,11 @@ class Application extends PropertyObject
     -- the syntax colours of a file from the frame's Python tokenizers (src/embed.c howl_syntax): rows as in
     -- howl.syntax_spans, in the byte offsets of the buffer. They go to the buffers that show the file in the mode the
     -- frame tokenized, so a buffer that changed its mode keeps its colours until the frame sends the spans of that mode
-    _G.HOWL_EMBED_SYNTAX = (path, mode, rows) ->
+    _G.HOWL_EMBED_SYNTAX = (path, mode_name, rows) ->
       file = File(path)
       for ed in *@editors
         buffer = ed.buffer
-        continue unless buffer and buffer.file == file and buffer.mode and buffer.mode.name == mode
+        continue unless buffer and buffer.file == file and buffer.mode and buffer.mode.name == mode_name
         -- a list of its own for every buffer: the spans move with the edits of that buffer
         buffer.syntax_spans = syntax_spans.parse_rows rows
         buffer\restyle!

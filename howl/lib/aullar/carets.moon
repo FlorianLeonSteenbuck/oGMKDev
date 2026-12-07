@@ -6,7 +6,7 @@
 -- cursor of the view) keeps its mark when it merges. The functions here compute the edits and the
 -- carets after them; the view applies them.
 
-{:max, :min} = math
+{:max} = math
 
 -- the carets in document order, overlapping or equal ones merged into one
 merged = (carets) ->

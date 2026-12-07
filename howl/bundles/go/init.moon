@@ -1,7 +1,7 @@
 -- Copyright 2016-2018 The Howl Developers
 -- License: MIT (see LICENSE.md at the top-level directory of the distribution)
 
-{:app, :command, :config, :mode, :inspection, :sys} = howl
+{:app, :command, :config, :mode, :inspection} = howl
 
 {:fmt} = bundle_load 'go_fmt'
 

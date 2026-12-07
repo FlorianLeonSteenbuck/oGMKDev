@@ -1,7 +1,7 @@
 -- Copyright 2012-2014-2015 The Howl Developers
 -- License: MIT (see LICENSE.md at the top-level directory of the distribution)
 
-{:app, :breadcrumbs, :command, :config, :mode} = howl
+{:app, :command, :config, :mode} = howl
 {:style, :ActionBuffer, :BufferPopup, :StyledText} = howl.ui
 serpent = require 'serpent'
 

@@ -295,9 +295,9 @@ popup_text = (inspections) ->
 -- the popup takes the colour of its most severe inspection: error, else warning, else hint
 severity_of = (inspections) ->
   severity = 'hint'
-  for inspection in *inspections
-    return 'error' if inspection.type == 'error'
-    severity = 'warning' if inspection.type == 'warning'
+  for item in *inspections
+    return 'error' if item.type == 'error'
+    severity = 'warning' if item.type == 'warning'
   severity
 
 -- Doc links of an identifier, by the language of the buffer: the PHP manual for PHP, MDN for the web

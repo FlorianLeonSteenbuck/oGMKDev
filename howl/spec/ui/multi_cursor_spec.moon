@@ -394,8 +394,6 @@ describe 'Editor with several carets', ->
       assert.equal 'ab!\ncd!\nef!\n', editor.buffer.text
 
   describe 'mouse gestures', ->
-    press = (fields) -> editor\_multi_gesture moon.copy({button: 1, nr_presses: 1}, fields)
-
     before_each ->
       editor.column_mode = false
 
