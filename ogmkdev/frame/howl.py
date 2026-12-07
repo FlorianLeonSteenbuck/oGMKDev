@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 from ..kit.interact import Place, Pointer
-from ..templates import unescape
+from ..templates import escape, unescape
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # A package installs the library and Howl's Lua files elsewhere: the starter sets these variables
@@ -273,6 +273,13 @@ class Editors:
         """Whether the file of the Howl buffer of ``path`` changed on disk since the buffer read or saved it. Howl does not
         overwrite such a file (it has no prompt to ask in): the frame asks first, then saves with save-overwrite."""
         return self.call("modified_on_disk", os.path.abspath(path)) == "1"
+
+    def rename(self, old: str, new: str) -> Optional[int]:
+        """The frame renamed or moved ``old`` (a file, or a folder) on the disk to ``new``: the Howl buffers of that file, or of the
+        files below that folder, belong to the new path from now on, with their text (also what is not saved), their undo history
+        and their marks, and the mode of their new name. How many buffers moved; None when the library has no such call."""
+        answer = self.call("rename_file", escape(os.path.abspath(old)) + "\t" + escape(os.path.abspath(new)))
+        return int(answer) if answer and answer.isdigit() else None
 
     def template_state(self, path: str) -> Optional[dict]:
         """The code templates in the Howl editor that shows ``path``: ``popup`` is the trigger of the template that is selected

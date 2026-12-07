@@ -146,6 +146,7 @@ grammar or language server. Every language here is implemented in this repositor
 | Key | Action |
 |---|---|
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+W | new / open / save / close tab |
+| F2 | rename the clicked or selected file or folder, else the open file (File > Rename...; File > Move... has no key) |
 | Ctrl+Shift+F | search in files: the field under the editors (Enter runs the search). The editors have no search or command bar of their own |
 | Ctrl+click, middle click | on what is underlined under the mouse: go to it, or open it beside (see "The mouse in the editors") |
 | Ctrl+Space | the code templates of the word before the cursor, with the whole text of the selected one (Up / Down choose, Tab, Enter or Ctrl+Space put it in); otherwise Howl's completion |
@@ -715,7 +716,7 @@ its name and by the page it is on (*template* lists the templates of every langu
   inspected, but indexed) and ignored folders (`ogmkdev_exclude`, not in the tree and not indexed or searched). File > Add Folder
   to Workspace adds further project folders; each one is a top-level node in the Files tree.
 - **New files and folders**: File > New File... and, in the Files tree, the right-click menu of a folder or a file (New File...,
-  New Folder..., Copy Path). The name is asked for in a small window and may name folders below the folder it goes into
+  New Folder..., Rename..., Move..., Copy Path). The name is asked for in a small window and may name folders below the folder it goes into
   (`src/Cart.php`: the folders are made). The file is made from the file template of its extension, or is empty, and is opened;
   the folder is the one that was clicked, else the folder of the open file, else the project folder. A name that leaves the
   folder (`..`, a leading `/`, empty parts) or a file that exists is refused, and the status line says why.
@@ -723,6 +724,42 @@ its name and by the page it is on (*template* lists the templates of every langu
   name `untitled.txt`; the tab then takes the name of the file. Whatever is made, saved as a new file or changed by another
   program shows in the Files tree at once, and a folder that is open stays open (`ogmkdev/frame/files.py`,
   `tests/test_ui_frame_newfiles.py`).
+- **Rename and move**: File > Rename... (F2) and File > Move..., and in the Files tree the right-click menu of a folder or a file
+  (Rename..., Move...). They act on the entry that was clicked, else on the selected row while the tree has the focus, else on the open
+  file. Rename asks for the new name in a small window that checks the name while it is typed: an empty name, `..`, a `/` or `\` in it,
+  control characters, more than 255 bytes and the name of an entry that is there already are refused with the reason, and nothing
+  changes. Move asks for the folder in the folder dialog of the program, which opens where the entry is; a folder cannot go into itself,
+  nothing is overwritten, and a move to another disk copies and removes. A project folder, and a folder that holds one, is not renamed
+  or moved while a window has it open. What follows the entry, in every window that shows it:
+  - the **open editors**: the Howl buffer of an open file belongs to the new path with its text (also what is not saved), its undo history
+    and its marks, and takes the mode of the new name (`Cart.txt` to `Cart.php`: the colours, the templates and the stripe of the tab
+    are those of PHP); the tabs say the new name. The files that were open below a folder that moved follow the same way;
+  - the **local history** of each file below the entry (it is kept by path, outside the project); when the new path has a history already,
+    the two are one, in the order of their times;
+  - the **Files tree** shows the new place and selects the entry. A folder that was open stays open and one that was closed stays closed,
+    the other folders keep their state, and a file that moved out of the project hangs loose;
+  - the **index**: a file is read again at once, the files of a folder in the background;
+  - the **marks of the folders** that name the entry by a path (the roles, `ogmkdev_exclude`, `ogmkdev_hide` and `ogmkdev_folder_rules`,
+    also those of what is below it): the `.editorconfig` gets the new path, so an ignored, hidden or marked folder stays so. A name or a
+    pattern (`vendor`, `*.iml`) names every folder it fits and stays as it is; the status line says when one no longer applies to the
+    entry, and when the entry is not shown at its new place. A folder that goes to the top level keeps no path mark, because a path with
+    one name is a name for every folder of that name (the status line says so), and nothing changes while another project folder has the
+    old path too. No `.editorconfig` is made or touched when no mark names the entry.
+
+  What does **not** follow: the paths that are written in the files (PHP `use`, `include` and `require`, `import`, `href` and the
+  like: the Search tab finds them), the run configurations, and every setting that names a path other than the marks of the folders.
+  The names and the disk are `ogmkdev/fileops.py`, the marks `following` in `ogmkdev/folderconfig.py`, the histories `move` and
+  `relocate` in `ogmkdev/history.py`, the frame side is `ogmkdev/frame/files.py`, and the editors follow through the embed function
+  `rename_file` of Howl (`howl/lib/howl/application.moon`). Tests: `tests/test_fileops.py`, `tests/test_folderconfig.py` and
+  `tests/test_ui_frame_rename.py`.
+
+  ![The right-click menu of a file in the Files tree: New File..., New Folder..., Rename..., Move..., Copy Path](samples/shop/screenshots/tree-menu.png)
+
+  ![The same in the dark mode](samples/shop/screenshots/tree-menu-dark.png)
+
+  ![Rename checks the name while it is typed: a name that is taken is refused with the reason, and OK waits](samples/shop/screenshots/rename-dialog.png)
+
+  ![The same in the dark mode](samples/shop/screenshots/rename-dialog-dark.png)
 - **Keymap**: every action can be rebound with `ogmkdev_key_<action> = <accelerator>` in the global or the
   project EditorConfig; `none` removes the shortcut. Example: `ogmkdev_key_save_current = <Primary>s`.
 - **Current line** is highlighted with the Eclipse color; switch it off with `ogmkdev_current_line = false`.

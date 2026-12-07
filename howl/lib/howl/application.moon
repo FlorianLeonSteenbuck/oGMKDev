@@ -304,6 +304,35 @@ class Application extends PropertyObject
         return buffer.modified_on_disk and '1' or '0'
       ''
 
+    -- the frame renamed or moved a file or a folder on the disk: the buffers of that file, or of the files below that folder,
+    -- belong to the new path from now on, with their text (also the part that is not saved), their undo history, their marks
+    -- and their cursors as they are. Their mode is the one of the new name. The argument is "old<TAB>new", each path with the
+    -- backslashes, line breaks and tabs written as \\, \n and \t (as the rows of HOWL_EMBED_TEMPLATES); the result is the number
+    -- of buffers that moved, as a string ("" when the argument is not understood)
+    unescaped = {n: '\n', t: '\t'}
+    unescape = (text) ->
+      result = text\gsub '\\(.)', (char) -> unescaped[char] or char
+      result
+
+    api.rename_file = (argument) ->
+      old, new = argument\match '^([^\t]*)\t(.*)$'
+      return '' unless old and new
+      old_path, new_path = File(unescape old).path, File(unescape new).path
+      count = 0
+      for buffer in *@buffers
+        path = buffer.file and buffer.file.path
+        continue unless path
+        target = if path == old_path
+          new_path
+        elseif path\sub(1, #old_path + 1) == old_path .. '/'
+          new_path .. path\sub(#old_path + 1)
+        continue unless target
+        file = File target
+        buffer\_associate_with_file file
+        buffer.mode = mode.for_file file
+        count += 1
+      tostring count
+
     -- the view of the editor that shows a file, tab separated: the first and the last visible line, the last byte that
     -- is styled, the number of lines, the last byte of the last visible line (the styling is not made first), 1 when the
     -- buffer has a lexer, and the number of syntax spans of the frame (-1 before they came)

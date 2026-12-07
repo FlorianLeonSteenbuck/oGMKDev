@@ -37,6 +37,8 @@ MENUS = (
         ("Quick Open...", "quick-open", "<Control>p", "quick_open"),
         ("Save", "save", "<Control>s", "save_current"),
         ("Save As...", "save-as", "<Control><Shift>s", "save_as"),
+        ("Rename...", "rename", "F2", "rename_path"),
+        ("Move...", "move", "", "move_path"),
         ("Close Tab", "close-tab", "", "close_tab"),
         ("Quit", "quit", "<Control>q", "quit_frame"),
     )),
@@ -166,6 +168,9 @@ CONTEXT_MENU = (
 TREE_MENU = (
     ("New File...", "tree-new-file", "new_file"),
     ("New Folder...", "tree-new-folder", "new_folder"),
+    None,
+    ("Rename...", "tree-rename", "rename_path"),
+    ("Move...", "tree-move", "move_path"),
     None,
     ("Copy Path", "tree-copy-path", "copy_tree_path"),
 )

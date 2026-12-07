@@ -504,5 +504,74 @@ class DecisionTests(ProjectCase):
         self.assertEqual(("web", "*.css", "web/css"), workspace.excluded_by(self.path("web/css/site.css")))
 
 
+class FollowTests(ProjectCase):
+    """A folder that is renamed or moved takes the marks that name it by its path with it: the roles, the rules, the ignored and the
+    hidden folders. A name or a pattern names every folder it fits, so it stays where it is."""
+
+    def test_a_path_in_a_list_moves_with_the_folder_and_what_is_below_it(self):
+        props = {"ogmkdev_exclude": "vendor,web/css,web/css/min, docs", "ogmkdev_hide": "web/css/site.css", "ogmkdev_test_roots": "tests"}
+        moved = config.following(props, "web/css", "assets/styles")
+        self.assertEqual({"ogmkdev_exclude": "vendor,assets/styles,assets/styles/min, docs", "ogmkdev_hide": "assets/styles/site.css"},
+                         moved, "the roles with no path in them are not in the result")
+
+    def test_a_name_or_a_pattern_stays(self):
+        props = {"ogmkdev_exclude": "vendor,*.iml,css", "ogmkdev_source_roots": "src"}
+        self.assertEqual({}, config.following(props, "vendor", "vendor2"))
+        self.assertEqual({}, config.following(props, "web/css", "web/styles"), "'css' is every folder of that name")
+
+    def test_an_entry_that_only_starts_like_the_folder_is_not_below_it(self):
+        props = {"ogmkdev_exclude": "web/css-old,web/css"}
+        self.assertEqual({"ogmkdev_exclude": "web/css-old,web/styles"}, config.following(props, "web/css", "web/styles"))
+
+    def test_a_rule_of_a_path_moves_and_keeps_its_role(self):
+        props = {"ogmkdev_folder_rules": "web/css=assets; tests=test; src/app=source"}
+        moved = config.following(props, "web", "site")
+        self.assertEqual({"ogmkdev_folder_rules": "site/css=assets; tests=test; src/app=source"}, moved)
+
+    def test_a_rule_with_pattern_characters_in_the_name_moves_too(self):
+        props = {"ogmkdev_folder_rules": f"{config.rule_pattern('src[1]/x')}=test"}
+        moved = config.following(props, "src[1]", "lib")
+        self.assertEqual({"ogmkdev_folder_rules": "lib/x=test"}, moved)
+
+    def test_a_folder_that_goes_to_the_top_level_leaves_its_own_marks_behind(self):
+        props = {"ogmkdev_exclude": "web/css,web/css/min,vendor", "ogmkdev_folder_rules": "web/css=assets; web/css/min=build"}
+        self.assertEqual({"ogmkdev_exclude": "web/css,css/min,vendor", "ogmkdev_folder_rules": "web/css=assets; css/min=build"},
+                         config.following(props, "web/css", "css"), "a bare name would mark every folder of that name")
+        self.assertTrue(config.left_behind(props, "web/css", "css"))
+
+    def test_nothing_is_left_behind_when_the_marks_can_follow(self):
+        props = {"ogmkdev_exclude": "web/css,vendor", "ogmkdev_folder_rules": "web/css=assets"}
+        self.assertFalse(config.left_behind(props, "web/css", "lib/css"), "the new place has a path")
+        self.assertFalse(config.left_behind(props, "web/js", "js"), "no mark names it")
+        self.assertFalse(config.left_behind(props, "vendor", "libs"), "a name is not a path: it stays, and says nothing")
+        self.assertFalse(config.left_behind({}, "web/css", "css"))
+
+    def test_a_rule_with_pattern_characters_is_left_behind_too(self):
+        props = {"ogmkdev_folder_rules": f"{config.rule_pattern('src[1]/x')}=test"}
+        self.assertTrue(config.left_behind(props, "src[1]/x", "x"))
+        self.assertEqual({}, config.following(props, "src[1]/x", "x"))
+
+    def test_an_entry_that_is_there_already_is_not_in_the_list_twice(self):
+        props = {"ogmkdev_exclude": "web/css,lib/css,vendor"}
+        self.assertEqual({"ogmkdev_exclude": "lib/css,vendor"}, config.following(props, "web/css", "lib/css"))
+
+    def test_settings_that_are_not_there_are_not_made(self):
+        self.assertEqual({}, config.following({}, "a/b", "c"))
+        self.assertEqual({}, config.following({"ogmkdev_exclude": ""}, "a/b", "c"))
+
+    def test_the_workspace_reads_the_moved_marks_as_the_marks_of_the_new_place(self):
+        before = self.workspace(ogmkdev_exclude="vendor,web/css", ogmkdev_folder_rules="docs/api=build")
+        self.assertTrue(before.is_excluded(self.path("web/css")))
+        props = {"ogmkdev_exclude": "vendor,web/css", "ogmkdev_folder_rules": "docs/api=build"}
+        moved = config.following(props, "web/css", "web/styles")
+        after = self.workspace(**{**props, **moved})
+        self.assertTrue(after.is_excluded(self.path("web/styles")), "it is ignored at its new place")
+        self.assertFalse(after.is_excluded(self.path("web/css")))
+        moved = config.following(props, "docs/api", "docs/reference")
+        after = self.workspace(**{**props, **moved})
+        os.makedirs(self.path("docs/reference"))
+        self.assertEqual("build", after.role(self.path("docs/reference")), "the rule follows the folder")
+
+
 if __name__ == "__main__":
     unittest.main()

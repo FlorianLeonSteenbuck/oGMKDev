@@ -158,6 +158,73 @@ def apply_choice(workspace: Workspace, props: Dict[str, str], path: str, choice:
     return Change(values, visibility.notes)
 
 
+LIST_KEYS = tuple(key for key in KEYS if key != RULES_KEY)  # the settings that are lists of names and paths, with commas between
+
+
+def _relocate(path: str, old: str, new: str) -> str:
+    """``path`` with the start ``old`` (a path, whole names) replaced by ``new``; ``path`` itself when it does not start with ``old``."""
+    if path == old:
+        return new
+    if path.startswith(old + "/"):
+        return new + path[len(old):]
+    return path
+
+
+def _follow_entry(entry: str, old: str, new: str) -> str:
+    """One entry of a list: the path it names, moved. A name or a pattern (no slash in it) names every folder it fits: it stays. A path
+    that would become a name (the folder went to the top level) stays too, see ``left_behind``."""
+    items = _items(entry)
+    if len(items) != 1 or "/" not in items[0]:
+        return entry
+    moved = _relocate(items[0], old, new)
+    return entry if moved == items[0] or "/" not in moved else moved
+
+
+def _follow_rule(entry: str, old: str, new: str) -> str:
+    """One folder rule (``pattern=role``): a pattern that is a path (with the pattern characters of its names escaped or not), moved."""
+    pattern, equals, role = entry.partition("=")
+    pattern = pattern.strip()
+    if "/" not in pattern:
+        return entry
+    for source, target in ((old, new), (glob.escape(old), glob.escape(new))):
+        moved = _relocate(pattern, source, target)
+        if moved != pattern:
+            return entry if "/" not in moved else f"{moved}{equals}{role.strip()}"
+    return entry
+
+
+def following(props: Dict[str, str], old: str, new: str) -> Dict[str, str]:
+    """After the folder or file ``old`` became ``new`` (both as paths below their project folders, with ``/`` between the names), the new
+    text of every setting that names it, or something below it, by a path: the roles of the folders, the folder rules, the ignored and
+    the hidden folders. The path of ``new`` stands in the place of the path of ``old``, so a folder that was ignored, hidden or marked
+    stays so at its new place. A name or a pattern without a slash (``vendor``, ``*.iml``) names every folder it fits, not this one:
+    it stays as it is, and so does a path of which only a name would be left (the folder went to the top level: see ``left_behind``).
+    Only the settings that change are in the result."""
+    values: Dict[str, str] = {}
+    for key in LIST_KEYS:
+        text = props.get(key, "")
+        parts = text.split(",") if text else []
+        moved = [_follow_entry(part, old, new) for part in parts]
+        if moved != parts:
+            values[key] = ",".join(dict.fromkeys(moved))  # an entry that is there already is not in the list twice
+    rules = _rule_entries(props.get(RULES_KEY, ""))
+    moved_rules = [_follow_rule(entry, old, new) for entry in rules]
+    if moved_rules != rules:
+        values[RULES_KEY] = "; ".join(moved_rules)
+    return values
+
+
+def left_behind(props: Dict[str, str], old: str, new: str) -> bool:
+    """Whether a mark names the folder or file ``old`` by its path, and cannot follow it to ``new``: ``new`` is at the top level of its
+    project folder, where an entry is a bare name, and a name marks every folder of that name, not only this one."""
+    if "/" in new or "/" not in old:
+        return False
+    if any(old in _items(props.get(key, "")) for key in LIST_KEYS):
+        return True
+    patterns = (entry.partition("=")[0].strip() for entry in _rule_entries(props.get(RULES_KEY, "")))
+    return any(pattern in (old, glob.escape(old)) for pattern in patterns)
+
+
 def describe(workspace: Workspace, path: str) -> str:
     """In words, what decides the role of a folder and whether it is shown: the line under the tree of the explorer."""
     located = workspace.folder_of(path)

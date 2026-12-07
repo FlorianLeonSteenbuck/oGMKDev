@@ -16,6 +16,9 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence
 
 
+SKIPPED_FOLDERS = (".git", "node_modules", "__pycache__")  # not walked when a folder moves: big, and not the work of the person
+
+
 def default_history_dir() -> str:
     base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
     return os.path.join(base, "ogmkdev", "history")
@@ -79,6 +82,45 @@ class LocalHistory:
     def content(self, revision: Revision) -> str:
         with open(os.path.join(self._dir(revision.path), revision.id + ".txt"), encoding="utf-8") as handle:
             return handle.read()
+
+    def move(self, old: str, new: str) -> bool:
+        """The revisions of the file ``old`` belong to the file ``new`` from now on (a file that was renamed or moved keeps its history).
+        Revisions that ``new`` has already stay with it: the two histories are one, in the order of their times. Returns whether
+        ``old`` had a history to move."""
+        source, target = self._dir(old), self._dir(new)
+        if source == target or not os.path.isdir(source):
+            return False
+        if not os.path.isdir(target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            os.rename(source, target)
+            return True
+        entries = self._entries(old)
+        for entry in entries:
+            name = entry["id"] + ".txt"
+            if os.path.isfile(os.path.join(source, name)):
+                os.replace(os.path.join(source, name), os.path.join(target, name))
+        merged = sorted(self._entries(new) + entries, key=lambda entry: (entry["timestamp"], entry["id"]))
+        with open(self._index_path(new), "w", encoding="utf-8") as handle:
+            json.dump(merged, handle)
+        for leftover in os.listdir(source):
+            os.remove(os.path.join(source, leftover))
+        os.rmdir(source)
+        return True
+
+    def relocate(self, old: str, new: str) -> int:
+        """The histories after the file or the folder ``old`` became ``new`` on the disk: the history of the file, or of every file
+        that is below the folder now (skipping the folders that hold no work of the person: ``.git``, ``node_modules``,
+        ``__pycache__``). How many histories moved."""
+        if not os.path.isdir(new):
+            return 1 if self.move(old, new) else 0
+        moved = 0
+        for directory, subdirs, names in os.walk(new):
+            subdirs[:] = [name for name in subdirs if name not in SKIPPED_FOLDERS]
+            for name in names:
+                path = os.path.join(directory, name)
+                if self.move(os.path.join(old, os.path.relpath(path, new)), path):
+                    moved += 1
+        return moved
 
     @staticmethod
     def diff(old_text: str, new_text: str, old_name: str = "old", new_name: str = "new") -> str:

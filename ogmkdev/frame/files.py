@@ -1,8 +1,13 @@
-"""The Files tree as a place to make things, and a tree that follows the disk.
+"""The Files tree as a place to make things and to change them, and a tree that follows the disk.
 
 New files and folders are made from the File menu and from the right-click menu of the tree (``New File...``, ``New Folder...``,
 ``Copy Path``). A file name may name folders below the one the file goes into (``src/Cart.php``): they are made. The file is made
 from the file template of its extension (``ogmkdev/filetemplates.py``) or is empty, and is opened.
+
+A file or a folder is renamed (``Rename...``, F2) or moved into another folder (``Move...``) from the File menu and from the
+right-click menu of the tree. The disk is changed by ``ogmkdev/fileops.py``, which refuses what would overwrite or lose something;
+everything that knows the old path follows: the editors that show the file (also with text that is not saved), their tabs, the local
+history, the Files tree, the index.
 
 Whatever is made, or saved as a new file, or changed by another program, shows in the tree: ``sync_tree`` reads one folder again and
 changes only the rows that differ, so an open folder stays open.
@@ -11,23 +16,25 @@ changes only the rows that differ, so an open folder stays open.
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import Optional, Tuple
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from .. import filetemplates  # noqa: E402
+from .. import fileops, filetemplates, folderconfig  # noqa: E402
 from ..settings import SettingsStore  # noqa: E402
+from ..workspace import Workspace  # noqa: E402
 from . import icons  # noqa: E402
 
 HIDDEN_NAMES = {".git", "node_modules", "__pycache__"}  # never shown in the tree
 
 
 class FilesMixin:
-    """Window methods; uses ``tree``, ``tree_store``, ``workspace``, ``folder``, ``area``, ``manage``, ``context_model``,
-    ``ask_text``, ``open_file``, ``copy_text``, ``set_status`` and ``_role_colour``."""
+    """Window methods; uses ``tree``, ``tree_store``, ``workspace``, ``folder``, ``project_folders``, ``area``, ``editors``, ``manage``,
+    ``local_history``, ``context_model``, ``ask_text``, ``open_file``, ``copy_text``, ``set_status``, ``_role_colour`` and
+    ``_open_frames``."""
 
     _tree_target: str = ""  # the path of the row the right-click menu of the tree was opened on
 
@@ -143,6 +150,209 @@ class FilesMixin:
             self.copy_text(target)
         else:
             self.set_status("no row to copy the path of")
+
+    # ------------------------------------------------------------------------------------------------------ rename and move
+
+    def entry_to_change(self) -> str:
+        """The file or folder that Rename and Move are for: the row the right-click menu of the tree was opened on; else the selected
+        row, while the tree has the focus; else the file of the active tab; else the selected row. "" when there is none."""
+        target = self._tree_target
+        if not target and self.tree.is_focus():
+            target = self.selected_tree_path()
+        return target or self.area.current_path() or self.selected_tree_path()
+
+    def _cannot_change(self, path: str) -> Optional[str]:
+        """Why the file or folder ``path`` cannot be renamed or moved, None when it can: a project folder of a window, or a folder that
+        holds one, is what that window stands on."""
+        if not os.path.lexists(path):
+            return f"{os.path.basename(path)} is not there any more"
+        for frame in self._open_frames():
+            for root in frame.project_folders:
+                if fileops.is_below(root, path):
+                    if root == path:
+                        return f"{os.path.basename(root) or root} is a project folder: it cannot be renamed or moved while it is open"
+                    return f"the project folder {root} is inside it: it cannot be renamed or moved while that is open"
+        return None
+
+    def rename_path(self) -> None:
+        """Rename...: asks for the new name of the file or folder (see ``entry_to_change``) and gives it that name, where it is. The
+        editors that show the file, or files below the folder, follow, with the text that is not saved."""
+        path = self.entry_to_change()
+        self._tree_target = ""
+        if not path:
+            self.set_status("no file or folder to rename")
+            return
+        reason = self._cannot_change(path)
+        if reason:
+            self.set_status(reason)
+            return
+        folder, current = os.path.split(path)
+        self.manage.dialogs.text("Rename", f"New name for {current}:", lambda name: self.rename_to(path, name), default=current,
+                                 validate=lambda text: fileops.check_name(folder, text, current))
+
+    def rename_to(self, path: str, name: str) -> Optional[str]:
+        """Gives ``path`` the name ``name`` (see ``rename_path``); the new path, None when it was not renamed (the status line says why)."""
+        reason = self._cannot_change(path)
+        if reason:
+            self.set_status(reason)
+            return None
+        try:
+            renamed = fileops.rename(path, name)
+        except ValueError as problem:
+            self.set_status(str(problem))
+            return None
+        self._followed(path, renamed, "renamed")
+        return renamed
+
+    def move_path(self) -> None:
+        """Move...: asks for the folder that the file or folder (see ``entry_to_change``) goes into, and moves it there under the same
+        name. The editors that show the file, or files below the folder, follow, with the text that is not saved."""
+        path = self.entry_to_change()
+        self._tree_target = ""
+        if not path:
+            self.set_status("no file or folder to move")
+            return
+        reason = self._cannot_change(path)
+        if reason:
+            self.set_status(reason)
+            return
+        self.manage.dialogs.folder(f"Move {os.path.basename(path)} to", lambda folder: self.move_to(path, folder), accept="Move",
+                                   start=os.path.dirname(path))
+
+    def move_to(self, path: str, folder: str) -> Optional[str]:
+        """Moves ``path`` into ``folder`` (see ``move_path``); the new path, None when it was not moved (the status line says why)."""
+        reason = self._cannot_change(path)
+        if reason:
+            self.set_status(reason)
+            return None
+        try:
+            moved = fileops.move(path, folder)
+        except ValueError as problem:
+            self.set_status(str(problem))
+            return None
+        self._followed(path, moved, "moved")
+        return moved
+
+    def _followed(self, old: str, new: str, verb: str) -> None:
+        """What follows a file or folder that was renamed or moved on the disk, from ``old`` to ``new``: the folder marks that name it by
+        its path, the local history of the files, the editors that show them (a buffer keeps its text, also what is not saved, its
+        undo history and its marks) and then, in every window, the tabs, the Files tree (a folder that was open stays open, and the
+        entry is selected) and the index."""
+        is_folder = os.path.isdir(new)
+        before = self.workspace
+        open_folders = {id(frame): frame._expanded_folders(old) if is_folder else [] for frame in self._open_frames()}
+        marks_moved, marks_stayed = self._follow_marks(old, new)
+        self.local_history.relocate(old, new)
+        followed = self.editors.rename(old, new) if any(
+            path and fileops.is_below(path, old) for frame in self._open_frames() for path in frame.area.pages.values()) else 0
+        for frame in self._open_frames():  # the other windows show the same files and folders, and the same buffers
+            same_marks = marks_moved and frame.folder == self.folder  # a window of this project reads the marks that were written
+            if same_marks and frame is not self:
+                frame.workspace = Workspace.from_properties(
+                    frame.project_folders, SettingsStore(frame.folder).effective_for(os.path.join(frame.folder, "_")))
+            frame._follow_here(old, new, open_folders[id(frame)], is_folder or same_marks, verb, same_marks)
+        self.set_status(f"{verb} {self._shown(old)} to {self._shown(new)}" + marks_stayed + self._mark_notes(before, old, new)
+                        + ("" if followed is not None else " (the open editors could not follow: close and open them again)"))
+
+    def _follow_here(self, old: str, new: str, open_folders: list, reindex: bool, verb: str, marks_moved: bool) -> None:
+        """The part of a rename or a move that each window does for itself: its tabs say the new names, its Files tree shows the new place
+        (the folders in ``open_folders`` were open, and are again), its state of the saves and its history are those of the new paths, and
+        its index is read again (``reindex``: a folder, or marks that changed, so more than one file)."""
+        self._follow_path_state(old, new)
+        for page, path in [(page, path) for page, path in self.area.pages.items() if path and fileops.is_below(path, old)]:
+            self.area.rename(page, fileops.relocate(path, old, new))
+        for folder in {os.path.dirname(old), os.path.dirname(new)}:
+            self.sync_tree(folder)
+        revealed = self.reveal_in_tree(new)  # the rows between the entry and the roots are read, if the tree had not
+        for folder in open_folders:  # the outermost first: opening a folder loads the rows of the ones below
+            node = self._loaded_iter(fileops.relocate(folder, old, new))
+            if node is not None:
+                self._fill_if_placeholder(node)
+                self.tree.expand_row(self.tree_store.get_path(node), False)
+        if revealed and os.path.isdir(new) and old not in open_folders:
+            self.tree.collapse_row(self.tree_store.get_path(self._loaded_iter(new)))  # revealing opens the folder: it was closed
+        self._sync_loose()
+        if marks_moved:
+            self._refresh_role_colours()
+        self._follow_index(old, new, reindex, verb)
+
+    def _follow_marks(self, old: str, new: str) -> Tuple[bool, str]:
+        """The marks of the folders of the project (roles, rules, ignored and hidden folders) that name the entry by its path name its new
+        path from now on, and the workspace is read again. Whether any setting changed, and for the status line what stayed behind."""
+        was, now = self.workspace.folder_of(old), self.workspace.folder_of(new)
+        if was is None or now is None or was[1] in ("", ".") or now[1] in ("", "."):
+            return False, ""
+        if any(os.path.exists(os.path.join(root, was[1])) for root in self.workspace.folders if root != was[0]):
+            return False, ""  # the marks name the path below every project folder: another folder has the old path too, and keeps them
+        store = SettingsStore(self.folder)
+        props = store.read("project")
+        stayed = ("; the marks of " + was[1] + " stay behind: at the top level a mark would name every folder of that name"
+                  if folderconfig.left_behind(props, was[1], now[1]) else "")
+        changed = folderconfig.following(props, was[1], now[1])
+        if not changed:
+            return False, stayed
+        store.apply("project", changed)
+        self.workspace = Workspace.from_properties(self.project_folders, store.effective_for(os.path.join(self.folder, "_")))
+        return True, stayed
+
+    def _mark_notes(self, before: Workspace, old: str, new: str) -> str:
+        """For the status line: what the folder marks do differently at the new place. A name or a pattern that ignored or hid the entry
+        where it was and does not at its new place (a name names every folder of that name, so it does not follow the entry; a path
+        does, see ``_follow_marks``), and an entry that is not shown in the tree there any more."""
+        now = self.workspace
+        if now.folder_of(new) is None:
+            return ""  # outside the project there are no marks
+        notes = []
+        lost = (set(before.excluded_by(old)) | set(before.hidden_by(old))) - (set(now.excluded_by(new)) | set(now.hidden_by(new)))
+        if lost:
+            notes.append(f"'{', '.join(sorted(lost))}' no longer applies to it")
+        if now.is_hidden(new) and not before.is_hidden(old):
+            notes.append("it is not shown in the tree there (ignored or hidden)")
+        return "; " + "; ".join(notes) if notes else ""
+
+    def _follow_index(self, old: str, new: str, is_folder: bool, verb: str) -> None:
+        """The index knows the definitions at the new place: a file is read again at once (as after a save), the files of a folder in the
+        background (the cache keeps that quick)."""
+        index = getattr(self, "index", None)
+        if index is None:
+            return
+        if is_folder:
+            self._request_index_build(f"{verb} {os.path.basename(old)}: updating the index in the background")
+            return
+        for path in (old, new):
+            try:
+                index.invalidate(path)
+            except OSError:
+                pass  # a file that cannot be read is not in the index; the next build says so
+
+    def _follow_path_state(self, old: str, new: str) -> None:
+        """The frame's own records of the files below ``old`` (the saves it has seen, the history that is shown, the autosave clock) are
+        those of the same files below ``new``."""
+        seen = getattr(self, "_mtimes", None) or {}
+        for path in [path for path in seen if fileops.is_below(path, old)]:
+            seen[fileops.relocate(path, old, new)] = seen.pop(path)
+        for path in [path for path in self._dirty_since if fileops.is_below(path, old)]:
+            self._dirty_since[fileops.relocate(path, old, new)] = self._dirty_since.pop(path)
+        if self._history_path and fileops.is_below(self._history_path, old):
+            self._history_path = fileops.relocate(self._history_path, old, new)
+            self.refresh_history()  # its rows name the revisions of the old path
+
+    def _expanded_folders(self, path: str) -> list:
+        """The folders at or below ``path`` that the tree shows open, the outermost first."""
+        found: list = []
+
+        def visit(iterator) -> None:
+            if self.tree.row_expanded(self.tree_store.get_path(iterator)):
+                found.append(self.tree_store[iterator][1])
+                child = self.tree_store.iter_children(iterator)
+                while child is not None:
+                    visit(child)
+                    child = self.tree_store.iter_next(child)
+
+        node = self._loaded_iter(path)
+        if node is not None:
+            visit(node)
+        return found
 
     # ------------------------------------------------------------------------------------------------- the tree and the disk
 

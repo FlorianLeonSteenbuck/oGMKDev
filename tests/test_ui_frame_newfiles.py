@@ -52,7 +52,7 @@ class NewFileTests(FrameTestCase):
         bar = [(path, label, action) for path, label, action in flatten(frame._menu_model)]
         self.assertIn((("File",), "New File...", "win.new-file"), bar)
         tree = [label for _path, label, _action in flatten(frame.context_model("tree"))]
-        self.assertEqual(["New File...", "New Folder...", "Copy Path"], tree)
+        self.assertEqual(["New File...", "New Folder...", "Rename...", "Move...", "Copy Path"], tree)
 
     def test_a_new_file_is_made_opened_and_shown_in_the_tree(self):
         write(self.folder, "README.md", "# shop\n")
@@ -176,7 +176,7 @@ class TreeMenuTests(FrameTestCase):
         expected = frame.tree.translate_coordinates(frame.files_page, view_x, view_y)
         self.assertEqual((int(expected[0]), int(expected[1])), (rect.x, rect.y), "the menu opens where the pointer is")
         labels = [widget.get_label() for widget in walk(frame._tree_popover) if isinstance(widget, Gtk.Label)]
-        for entry in ("New File...", "New Folder...", "Copy Path"):
+        for entry in ("New File...", "New Folder...", "Rename...", "Move...", "Copy Path"):
             self.assertIn(entry, labels)
         self.assertEqual([], found)
         frame._tree_popover.popdown()
